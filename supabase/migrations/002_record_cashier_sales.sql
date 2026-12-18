@@ -50,14 +50,14 @@ begin
 
   select
     count(*)::integer,
-    coalesce(sum((x->>'price')::numeric * (x->>'qty')::integer),0),
-    coalesce(sum(coalesce((x->>'cost')::numeric,0) * (x->>'qty')::integer),0)
+    coalesce(sum((value->>'price')::numeric * (value->>'qty')::integer),0),
+    coalesce(sum(coalesce((value->>'cost')::numeric,0) * (value->>'qty')::integer),0)
   into v_item_count, v_subtotal, v_cost
-  from jsonb_array_elements(p_items) x
-  where coalesce(x->>'name','') <> ''
-    and coalesce((x->>'qty')::integer,0) > 0
-    and coalesce((x->>'price')::numeric,-1) >= 0
-    and coalesce((x->>'cost')::numeric,0) >= 0;
+  from jsonb_array_elements(p_items) as item(value)
+  where coalesce(value->>'name','') <> ''
+    and coalesce((value->>'qty')::integer,0) > 0
+    and coalesce((value->>'price')::numeric,-1) >= 0
+    and coalesce((value->>'cost')::numeric,0) >= 0;
 
   if v_item_count <> jsonb_array_length(p_items) then
     raise exception 'Invalid sale item data';
@@ -94,12 +94,12 @@ begin
 
   for v_item in
     select
-      x->>'id' as product_id,
-      x->>'name' as product_name,
-      (x->>'qty')::integer as quantity,
-      (x->>'price')::numeric as unit_price,
-      coalesce((x->>'cost')::numeric,0) as unit_cost
-    from jsonb_array_elements(p_items) x
+      value->>'id' as product_id,
+      value->>'name' as product_name,
+      (value->>'qty')::integer as quantity,
+      (value->>'price')::numeric as unit_price,
+      coalesce((value->>'cost')::numeric,0) as unit_cost
+    from jsonb_array_elements(p_items) as item(value)
   loop
     insert into public.sale_items (
       sale_id, product_id, product_name, quantity, unit_price, unit_cost
