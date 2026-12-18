@@ -1,0 +1,118 @@
+-- MyStore secure cashier-attributed transaction RPC
+-- Run after 001_multi_user_sales.sql in Supabase SQL Editor.
+
+create or replace function public.record_sale(
+  p_invoice text,
+  p_discount numeric,
+  p_payment_method text,
+  p_customer_name text,
+  p_items jsonb
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_uid uuid := auth.uid();
+  v_store uuid;
+  v_sale_id uuid;
+  v_subtotal numeric(14,2);
+  v_cost numeric(14,2);
+  v_discount numeric(14,2);
+  v_total numeric(14,2);
+  v_item_count integer;
+  v_item record;
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select store_id into v_store
+  from public.profiles
+  where id = v_uid and is_active = true;
+
+  if v_store is null then
+    raise exception 'Active store profile not found';
+  end if;
+
+  if coalesce(trim(p_invoice), '') = '' then
+    raise exception 'Invoice is required';
+  end if;
+
+  if jsonb_typeof(p_items) <> 'array' or jsonb_array_length(p_items) = 0 then
+    raise exception 'Sale must contain at least one item';
+  end if;
+
+  if p_payment_method not in ('Tunai','Transfer','QRIS','Debit') then
+    raise exception 'Invalid payment method';
+  end if;
+
+  select
+    count(*)::integer,
+    coalesce(sum((x->>'price')::numeric * (x->>'qty')::integer),0),
+    coalesce(sum(coalesce((x->>'cost')::numeric,0) * (x->>'qty')::integer),0)
+  into v_item_count, v_subtotal, v_cost
+  from jsonb_array_elements(p_items) x
+  where coalesce(x->>'name','') <> ''
+    and coalesce((x->>'qty')::integer,0) > 0
+    and coalesce((x->>'price')::numeric,-1) >= 0
+    and coalesce((x->>'cost')::numeric,0) >= 0;
+
+  if v_item_count <> jsonb_array_length(p_items) then
+    raise exception 'Invalid sale item data';
+  end if;
+
+  v_discount := greatest(coalesce(p_discount,0),0);
+  if v_discount > v_subtotal then
+    raise exception 'Discount exceeds subtotal';
+  end if;
+  v_total := v_subtotal - v_discount;
+
+  insert into public.sales (
+    store_id, invoice, cashier_id, subtotal, discount, total, cost,
+    payment_method, customer_name
+  )
+  values (
+    v_store, p_invoice, v_uid, v_subtotal, v_discount, v_total, v_cost,
+    p_payment_method, nullif(p_customer_name,'')
+  )
+  on conflict (store_id, invoice) do nothing
+  returning id into v_sale_id;
+
+  if v_sale_id is null then
+    select id into v_sale_id
+    from public.sales
+    where store_id = v_store and invoice = p_invoice and cashier_id = v_uid;
+
+    if v_sale_id is not null then
+      return jsonb_build_object('sale_id', v_sale_id, 'already_recorded', true);
+    end if;
+
+    raise exception 'Invoice already exists for another cashier';
+  end if;
+
+  for v_item in
+    select
+      x->>'id' as product_id,
+      x->>'name' as product_name,
+      (x->>'qty')::integer as quantity,
+      (x->>'price')::numeric as unit_price,
+      coalesce((x->>'cost')::numeric,0) as unit_cost
+    from jsonb_array_elements(p_items) x
+  loop
+    insert into public.sale_items (
+      sale_id, product_id, product_name, quantity, unit_price, unit_cost
+    )
+    values (
+      v_sale_id, v_item.product_id, v_item.product_name,
+      v_item.quantity, v_item.unit_price, v_item.unit_cost
+    );
+  end loop;
+
+  return jsonb_build_object('sale_id', v_sale_id, 'already_recorded', false);
+end;
+$$;
+
+revoke all on function public.record_sale(text,numeric,text,text,jsonb) from public;
+grant execute on function public.record_sale(text,numeric,text,text,jsonb) to authenticated;
