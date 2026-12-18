@@ -25,7 +25,38 @@ function delProduct(id){if(confirm('Hapus produk ini?')){products=products.filte
 function posPage(){let q=($('#qpos')?.value||'').toLowerCase();let total=sum(cart,x=>x.price*x.qty);$('#app').innerHTML=head('Kasir / POS')+'<input id="qpos" placeholder="Cari produk atau scan barcode..." oninput="posPage()" value="'+esc(q)+'"><div class="card"><h3>Pilih Produk</h3>'+(products.filter(x=>(x.name+' '+x.sku).toLowerCase().includes(q)).map(x=>'<div class="item"><span><strong>'+esc(x.name)+'</strong><div class="muted">'+esc(x.sku)+' · Stok '+x.stock+' · '+esc(x.size)+' '+esc(x.color)+'</div>'+money(x.price)+'</span><button class="small" '+(x.stock<1?'disabled':'')+' onclick="addCart(\''+x.id+'\')">Tambah</button></div>').join('')||'<div class="empty">Produk tidak ditemukan</div>')+'</div><div class="card"><h3>Keranjang ('+cart.length+' item)</h3>'+(cart.map(x=>'<div class="item"><span>'+esc(x.name)+'<div class="muted">'+money(x.price)+' × '+x.qty+'</div></span><div class="actions"><button class="small secondary" onclick="qtyCart(\''+x.id+'\',-1)">−</button><b>'+x.qty+'</b><button class="small secondary" onclick="qtyCart(\''+x.id+'\',1)">+</button></div></div>').join('')||'<div class="empty">Keranjang masih kosong</div>')+'<div class="formgrid">'+field('Diskon transaksi (Rp)','discount','0','number')+'<div><label>Pelanggan</label><select id="buyer"><option value="">Pelanggan umum</option>'+customers.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></div><div><label>Metode pembayaran</label><select id="payment"><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Debit</option></select></div></div><div class="item"><b>Total</b><span class="total">'+money(Math.max(0,total-(+($('#discount')?.value||0))))+'</span></div><button onclick="checkout()">Proses Pembayaran</button></div>'}
 function addCart(id){let p=products.find(x=>x.id===id),c=cart.find(x=>x.id===id);if(!p||p.stock<1)return alert('Stok habis');if(c){if(c.qty>=p.stock)return alert('Stok tidak cukup');c.qty++}else cart.push({...p,qty:1});posPage()}
 function qtyCart(id,d){let c=cart.find(x=>x.id===id),p=products.find(x=>x.id===id);if(!c)return;c.qty+=d;if(c.qty<1)cart=cart.filter(x=>x.id!==id);if(p&&c.qty>p.stock)c.qty=p.stock;posPage()}
-function checkout(){if(!cart.length)return alert('Keranjang kosong');let subtotal=sum(cart,x=>x.price*x.qty),discount=Math.max(0,+($('#discount').value)||0);if(discount>subtotal)return alert('Diskon melebihi subtotal');for(let c of cart){let p=products.find(x=>x.id===c.id);if(!p||p.stock<c.qty)return alert('Stok '+c.name+' tidak cukup')}let total=subtotal-discount,cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+Date.now().toString().slice(-9),s={invoice,date:new Date().toLocaleString('id-ID'),dateKey:today(),items:cart.map(x=>({id:x.id,name:x.name,qty:x.qty,price:x.price,cost:x.cost})),subtotal,discount,total,cost,payment:$('#payment').value,customer:$('#buyer').value,profit:total-cost};cart.forEach(c=>{let p=products.find(x=>x.id===c.id);p.stock-=c.qty;moves.push({date:new Date().toLocaleString('id-ID'),product:p.name,type:'Keluar (penjualan)',qty:c.qty,ref:invoice})});sales.push(s);save();cart=[];alert('Transaksi berhasil. No. '+invoice+'\nTotal '+money(total));page('home')}
+async function syncSaleToCloud(sale){
+ if(!window.msSupabase||!window.msUser||!window.msProfile)throw new Error('Sesi login belum tersedia');
+ const customer=customers.find(x=>String(x.id)===String(sale.customer));
+ const {data,error}=await window.msSupabase.rpc('record_sale',{
+  p_invoice:sale.invoice,p_discount:sale.discount||0,p_payment_method:sale.payment,
+  p_customer_name:customer?.name||null,
+  p_items:sale.items.map(x=>({id:String(x.id),name:x.name,qty:x.qty,price:x.price,cost:x.cost||0}))
+ });
+ if(error)throw error;
+ sale.cloudStatus='synced';sale.cloudId=data?.sale_id||null;sale.cloudSyncedAt=new Date().toISOString();sale.cloudError=null;save();return data;
+}
+async function syncPendingSales(){
+ if(!window.msUser||!window.msProfile)return;
+ for(const sale of sales.filter(x=>x.cashierId===window.msUser.id&&x.cloudStatus==='pending')){
+  try{await syncSaleToCloud(sale)}catch(e){sale.cloudError=e.message;save();console.error('MyStore cloud sync:',e.message)}
+ }
+}
+window.syncPendingSales=syncPendingSales;
+async function checkout(){
+ if(!cart.length)return alert('Keranjang kosong');
+ if(!window.msUser||!window.msProfile)return alert('Silakan login kembali sebelum transaksi.');
+ let subtotal=sum(cart,x=>x.price*x.qty),discount=Math.max(0,+($('#discount').value)||0);
+ if(discount>subtotal)return alert('Diskon melebihi subtotal');
+ for(let c of cart){let p=products.find(x=>x.id===c.id);if(!p||p.stock<c.qty)return alert('Stok '+c.name+' tidak cukup')}
+ let total=subtotal-discount,cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+Date.now().toString().slice(-9);
+ let sale={invoice,date:new Date().toLocaleString('id-ID'),dateKey:today(),items:cart.map(x=>({id:x.id,name:x.name,qty:x.qty,price:x.price,cost:x.cost})),subtotal,discount,total,cost,payment:$('#payment').value,customer:$('#buyer').value,profit:total-cost,cashierId:window.msUser.id,cashierName:window.msProfile.full_name,cloudStatus:'pending'};
+ cart.forEach(c=>{let p=products.find(x=>x.id===c.id);p.stock-=c.qty;moves.push({date:new Date().toLocaleString('id-ID'),product:p.name,type:'Keluar (penjualan)',qty:c.qty,ref:invoice})});
+ sales.push(sale);save();cart=[];
+ try{await syncSaleToCloud(sale);alert('Transaksi berhasil dan tersimpan di cloud.\\nKasir: '+sale.cashierName+'\\nInvoice: '+invoice+'\\nTotal '+money(total))}
+ catch(e){sale.cloudStatus='pending';sale.cloudError=e.message;save();alert('Transaksi tersimpan di perangkat, tetapi belum terkirim ke cloud.\\nKasir: '+sale.cashierName+'\\nInvoice: '+invoice+'\\nAlasan: '+e.message+'\\nAkan dicoba sinkronisasi lagi saat login.')}
+ page('home')
+}
 function stockPage(){$('#app').innerHTML=head('Manajemen Stok')+'<div class="card"><h3>Penyesuaian Stok</h3><label>Produk</label><select id="mprod">'+products.map(x=>'<option value="'+x.id+'">'+esc(x.name)+' (stok '+x.stock+')</option>').join('')+'</select><div class="formgrid"><div><label>Jenis</label><select id="mtype"><option value="Masuk">Stok Masuk</option><option value="Keluar">Stok Keluar / Rusak</option></select></div>'+field('Jumlah','mqty','1','number')+'</div><button onclick="stockAdjust()">Simpan Perubahan</button></div><div class="card"><h3>Riwayat Pergerakan</h3>'+(moves.filter(x=>x.ref!=='Penjualan'&&!String(x.ref||'').startsWith('MS-')).slice(-40).reverse().map(x=>'<div class="item"><span style="flex:1"><strong>'+esc(x.product)+'</strong><div class="muted">'+esc(x.date)+' · '+esc(x.ref||'Manual')+' · '+esc(x.type)+'</div><b>'+x.qty+' unit</b></span><div class="actions"><button class="small secondary" onclick="editMove(\''+x.id+'\')">Edit</button><button class="small danger" onclick="deleteMove(\''+x.id+'\')">Hapus</button></div></div>').join('')||'<div class="empty">Belum ada pergerakan stok manual</div>')+'</div>'}
 function stockAdjust(){let p=products.find(x=>x.id===$('#mprod').value),q=Math.max(0,+$('#mqty').value),t=$('#mtype').value;if(!p||q<1)return alert('Isi jumlah yang valid');if(t==='Keluar'&&p.stock<q)return alert('Stok tidak cukup');p.stock+=t==='Masuk'?q:-q;moves.push({id:String(Date.now()),date:new Date().toLocaleString('id-ID'),product:p.name,productId:p.id,type:t,qty:q,ref:'Manual'});save();page('stock')}
 function editMove(id){let m=moves.find(x=>x.id===id);if(!m)return;let p=products.find(x=>x.id===m.productId);if(!p)return alert('Produk asal tidak ditemukan');let type=prompt('Jenis pergerakan (Masuk/Keluar):',m.type);if(type===null)return;if(!['Masuk','Keluar'].includes(type))return alert('Jenis harus Masuk atau Keluar');let qty=+(prompt('Jumlah unit:',String(m.qty))||0);if(qty<1)return alert('Jumlah tidak valid');let oldDelta=m.type==='Masuk'?m.qty:-m.qty,newDelta=type==='Masuk'?qty:-qty;if(p.stock-oldDelta+newDelta<0)return alert('Stok tidak cukup untuk perubahan ini');p.stock=p.stock-oldDelta+newDelta;m.type=type;m.qty=qty;m.date=new Date().toLocaleString('id-ID');save();page('stock')}
@@ -62,6 +93,7 @@ page('home');
   const {data,error}=await client.from('profiles').select('id,store_id,full_name,role,is_active').eq('id',session.user.id).single();
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil belum terdaftar atau akun dinonaktifkan. Hubungi Owner.');return}
   window.msUser=session.user;window.msProfile=data;
+  if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
   document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN')+'　<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
   document.querySelectorAll('#tabs button').forEach(b=>{const ownerOnly=['finance','reports'].includes(b.dataset.page);b.style.display=ownerOnly&&data.role!=='owner'?'none':''});
