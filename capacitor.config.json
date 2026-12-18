@@ -1,0 +1,8 @@
+{
+  "appId": "id.mystore.retail",
+  "appName": "MyStore",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
