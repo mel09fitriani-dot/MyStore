@@ -28,6 +28,8 @@ jobs:
           supabase functions deploy bootstrap-owner --no-verify-jwt
           supabase functions deploy create-employee
           supabase functions deploy manage-employee
+          supabase functions deploy delete-employee
+          supabase functions deploy manage-owner
   build:
     runs-on: ubuntu-latest
     steps:
