@@ -89,13 +89,17 @@ async function syncOwnerLanTransactions(){
   const sale=row?.payload;if(!sale?.invoice||sale.store_id!==window.msProfile.store_id){skipped++;continue}
   if(sales.some(x=>x.invoice===sale.invoice))continue;
   const items=Array.isArray(sale.items)?sale.items:[];
-  if(!items.length||items.some(item=>!products.some(p=>String(p.id)===String(item.id)))){skipped++;console.warn('Transaksi LAN menunggu produk cocok:',sale.invoice);continue}
+  if(!items.length||items.some(item=>!item.id||!Number.isInteger(Number(item.qty))||Number(item.qty)<1||!Number.isFinite(Number(item.price))||Number(item.price)<0||Number(item.discount||0)<0||Number(item.discount||0)>Number(item.price)*Number(item.qty)||!products.some(p=>String(p.id)===String(item.id)))){skipped++;console.warn('Transaksi LAN tidak valid atau produk belum cocok:',sale.invoice);continue}
+  const computedSubtotal=items.reduce((n,item)=>n+Number(item.price)*Number(item.qty),0);
+  const computedDiscount=items.reduce((n,item)=>n+Number(item.discount||0),0);
+  const computedTotal=computedSubtotal-computedDiscount;
+  if(Math.abs(computedSubtotal-Number(sale.subtotal||0))>1||Math.abs(computedDiscount-Number(sale.discount||0))>1||Math.abs(computedTotal-Number(sale.total??sale.finalPrice??0))>1){skipped++;console.warn('Nilai transaksi LAN tidak cocok:',sale.invoice);continue}
   if(items.some(item=>{const p=products.find(x=>String(x.id)===String(item.id));return !p||Number(p.stock||0)<Number(item.qty||0)})){skipped++;console.warn('Stok Owner tidak cukup untuk transaksi LAN:',sale.invoice);continue}
   for(const item of items){
    const p=products.find(x=>String(x.id)===String(item.id));p.stock-=Number(item.qty);
    moves.push({id:'LAN-'+sale.invoice+'-'+item.id,date:sale.date||new Date(row.received_at||Date.now()).toLocaleString('id-ID'),product:p.name,productId:p.id,productSku:p.sku||'',type:'Keluar (penjualan karyawan)',qty:Number(item.qty),ref:sale.invoice,remark:'Kasir: '+(sale.cashierName||'-')});
   }
-  sale.cloudStatus='owner_received';sale.ownerReceivedAt=new Date(row.received_at||Date.now()).toISOString();
+  sale.cloudStatus='owner_processed';sale.ownerReceivedAt=new Date(row.received_at||Date.now()).toISOString();sale.ownerProcessedAt=new Date().toISOString();
   sales.push(sale);received++;
  }
  if(received)await save();
