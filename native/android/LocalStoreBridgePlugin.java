@@ -277,6 +277,46 @@ public class LocalStoreBridgePlugin extends Plugin {
     }, "MyStore-owner-transaction").start();
   }
 
+  @PluginMethod public void saveOwnerCatalog(PluginCall call) {
+    String storeId=call.getString("storeId","");
+    JSArray products=call.getArray("products");
+    if(storeId.isEmpty()||products==null){call.reject("Katalog Owner tidak lengkap.");return;}
+    try {
+      org.json.JSONArray rows=new org.json.JSONArray(products.toString());
+      LocalStoreForegroundService.OwnerLedger.saveCatalog(getContext(),storeId,rows);
+      JSObject result=new JSObject();result.put("saved",rows.length());call.resolve(result);
+    } catch(Exception e){call.reject("Gagal menyimpan katalog lokal Owner: "+e.getMessage(),e);}
+  }
+
+  @PluginMethod public void getOwnerTransactions(PluginCall call) {
+    String storeId=call.getString("storeId","");
+    if(storeId.isEmpty()){call.reject("Store ID tidak tersedia.");return;}
+    try {
+      org.json.JSONArray rows=LocalStoreForegroundService.OwnerLedger.readTransactions(getContext(),storeId);
+      JSObject result=new JSObject();result.put("transactions",new JSArray(rows.toString()));call.resolve(result);
+    } catch(Exception e){call.reject("Gagal membaca transaksi LAN: "+e.getMessage(),e);}
+  }
+
+  @PluginMethod public void fetchOwnerCatalog(PluginCall call) {
+    String host=call.getString("host","");int port=call.getInt("port",18765);String token=call.getString("deviceToken","");
+    if(host.isEmpty()||token.isEmpty()){call.reject("Koneksi Owner belum lengkap.");return;}
+    new Thread(()->{
+      java.net.HttpURLConnection connection=null;
+      try{
+        connection=(java.net.HttpURLConnection)new java.net.URL("http://"+host+":"+port+"/catalog").openConnection();
+        connection.setRequestMethod("GET");connection.setConnectTimeout(5000);connection.setReadTimeout(8000);
+        connection.setRequestProperty("Authorization","Bearer "+token);connection.setUseCaches(false);
+        int status=connection.getResponseCode();
+        java.io.InputStream stream=status>=200&&status<300?connection.getInputStream():connection.getErrorStream();
+        java.io.ByteArrayOutputStream output=new java.io.ByteArrayOutputStream();
+        if(stream!=null)try(java.io.InputStream input=stream){byte[] buffer=new byte[4096];int count;while((count=input.read(buffer))!=-1)output.write(buffer,0,count);}
+        String response=output.toString("UTF-8");if(status!=200)throw new java.io.IOException("HTTP "+status+": "+response);
+        call.resolve(new JSObject(response));
+      }catch(Exception e){call.reject("Gagal mengambil katalog dari Owner: "+e.getMessage(),e);}
+      finally{if(connection!=null)connection.disconnect();}
+    },"MyStore-fetch-owner-catalog").start();
+  }
+
   @PluginMethod public void stopOwnerService(PluginCall call) {
     Intent intent = new Intent(getContext(), LocalStoreForegroundService.class);
     intent.setAction(LocalStoreForegroundService.ACTION_STOP);
