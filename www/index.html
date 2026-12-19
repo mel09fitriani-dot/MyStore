@@ -71,7 +71,7 @@ async function activateBranchData(branchId,{migrateLegacy=false}={}){
  await window.msLocalDbPromise;await localDbWriteQueue;
  const loaded={};
  for(const k of LOCAL_KEYS){
-  const key=branchDataKey(k).replace(/^branch_/, 'branch_'+branchId+'_');
+  const key='branch_'+branchId+'_'+k;
   let value=localDb?await localDbGet(key):undefined;
   if(!Array.isArray(value)){
    try{value=JSON.parse(localStorage.getItem('ms_'+key))}catch{}
@@ -422,7 +422,7 @@ async function checkout(){
  }
  const total=subtotal-discount,cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+(window.crypto?.randomUUID?window.crypto.randomUUID().replace(/-/g,'').toUpperCase():Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,12).toUpperCase());
  const discountPercent=subtotal?discount/subtotal*100:0;
- const sale={invoice,date:new Date().toLocaleString('id-ID'),dateKey:today(),items:cart.map(x=>{const lineSubtotal=Number(x.price||0)*Number(x.qty||0),itemDiscount=Math.min(lineSubtotal,Math.max(0,Number(x.discount||0)));return {id:x.id,name:x.name,sku:x.sku||'',qty:x.qty,price:x.price,cost:x.cost,discount:itemDiscount,discountPercent:lineSubtotal?itemDiscount/lineSubtotal*100:0,subtotal:lineSubtotal,lineTotal:lineSubtotal-itemDiscount}}),subtotal,discount,discountPercent,total,finalPrice:total,cost,payment:$('#payment').value,customer:$('#buyer').value,profit:total-discount*0+0-cost,cashierId:window.msUser.id,cashierName:window.msProfile.full_name,cloudStatus:'pending'};
+ const sale={invoice,store_id:window.msProfile?.store_id,branch_id:msActiveBranchId,date:new Date().toLocaleString('id-ID'),dateKey:today(),items:cart.map(x=>{const lineSubtotal=Number(x.price||0)*Number(x.qty||0),itemDiscount=Math.min(lineSubtotal,Math.max(0,Number(x.discount||0)));return {id:x.id,name:x.name,sku:x.sku||'',qty:x.qty,price:x.price,cost:x.cost,discount:itemDiscount,discountPercent:lineSubtotal?itemDiscount/lineSubtotal*100:0,subtotal:lineSubtotal,lineTotal:lineSubtotal-itemDiscount}}),subtotal,discount,discountPercent,total,finalPrice:total,cost,payment:$('#payment').value,customer:$('#buyer').value,profit:total-discount*0+0-cost,cashierId:window.msUser.id,cashierName:window.msProfile.full_name,cloudStatus:'pending'};
  sale.profit=total-cost;
  cart.forEach(item=>{const p=products.find(x=>String(x.id)===String(item.id));p.stock-=item.qty;moves.push({date:new Date().toLocaleString('id-ID'),product:p.name,productId:p.id,productSku:p.sku||'',type:'Keluar (penjualan)',qty:item.qty,ref:invoice})});
  sales.push(sale);await save();cart=[];
@@ -572,7 +572,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   }
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil akun belum aktif. Periksa konfigurasi Owner MyStore. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;try{await loadBranches(data)}catch(branchError){console.warn('Daftar cabang belum dapat dimuat:',branchError.message);window.msBranches=[]}
-   try{const initialBranch=data.role==='employee'?data.branch_id:(data.branch_id||window.msBranches[0]?.id);if(!initialBranch)throw new Error('Cabang utama belum tersedia. Jalankan migration 006 terlebih dahulu.');await activateBranchData(initialBranch,{migrateLegacy:data.role==='owner'&&initialBranch===data.branch_id});window.msProfile.branch_id=initialBranch}catch(branchDataError){await client.auth.signOut();showGate('Gagal membuka database cabang: '+branchDataError.message);return}
+   try{const savedBranch=data.role==='owner'?localStorage.getItem('ms_active_branch_'+data.store_id):null;const initialBranch=data.role==='employee'?data.branch_id:((window.msBranches||[]).some(b=>b.id===savedBranch)?savedBranch:(data.branch_id||window.msBranches[0]?.id));if(!initialBranch)throw new Error('Cabang utama belum tersedia. Jalankan migration 006 terlebih dahulu.');await activateBranchData(initialBranch,{migrateLegacy:data.role==='owner'&&initialBranch===data.branch_id});window.msProfile.branch_id=initialBranch;if(data.role==='owner')localStorage.setItem('ms_active_branch_'+data.store_id,initialBranch)}catch(branchDataError){await client.auth.signOut();showGate('Gagal membuka database cabang: '+branchDataError.message);return}
   if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();await publishOwnerCatalog();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
   if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);await pullOwnerCatalog();console.info('MyStore Owner LAN paired and catalog loaded:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN/katalog belum siap:',e.message)}}
   if(data.role==='owner'){console.info('Owner menggunakan database lokal; data operasional tidak disinkronkan ke Supabase')}else{console.info('Karyawan menggunakan cache lokal dan jalur Owner LAN; data operasional tidak disinkronkan ke Supabase')}
@@ -585,7 +585,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   if(data.role==='owner'){const bar=document.getElementById('userbar');const selector='<label style="display:inline-flex;align-items:center;gap:5px;margin-left:5px">Cabang <select id="msBranchSelect" style="width:auto;min-width:120px;margin:0;padding:5px" onchange="window.switchOwnerBranch(this.value)">'+(window.msBranches||[]).map(b=>'<option value="'+esc(b.id)+'" '+(b.id===msActiveBranchId?'selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label>';bar.innerHTML+=selector}
   page('home');
  }
- window.switchOwnerBranch=async(branchId)=>{if(window.msProfile?.role!=='owner')return;const branch=(window.msBranches||[]).find(b=>b.id===branchId);if(!branch)return alert('Cabang tidak valid.');try{await save();await activateBranchData(branchId);window.msProfile.branch_id=branchId;await publishOwnerCatalog();page(active||'home')}catch(e){alert('Gagal berpindah cabang: '+e.message)}};
+ window.switchOwnerBranch=async(branchId)=>{if(window.msProfile?.role!=='owner')return;const branch=(window.msBranches||[]).find(b=>b.id===branchId);if(!branch)return alert('Cabang tidak valid.');try{await save();await activateBranchData(branchId);window.msProfile.branch_id=branchId;localStorage.setItem('ms_active_branch_'+window.msProfile.store_id,branchId);await publishOwnerCatalog();page(active||'home')}catch(e){alert('Gagal berpindah cabang: '+e.message)}};
  document.getElementById('loginForm').addEventListener('submit',async e=>{
   e.preventDefault();const btn=document.getElementById('loginBtn');btn.disabled=true;msg.textContent='Memeriksa akun...';
   const identity=document.getElementById('loginEmail').value.trim(),password=document.getElementById('loginPassword').value;
