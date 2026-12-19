@@ -9,7 +9,22 @@ const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=
 const read=(k,d)=>{try{return JSON.parse(localStorage.getItem('ms_'+k))??d}catch{return d}};
 let products=read('products',[]),sales=read('sales',[]),customers=read('customers',[]),expenses=read('expenses',[]),moves=read('moves',[]),cart=[],active='home';
 const money=n=>'Rp '+Number(n||0).toLocaleString('id-ID'),sum=(a,f)=>a.reduce((t,x)=>t+f(x),0),today=()=>new Date().toISOString().slice(0,10);
-function save(){[['products',products],['sales',sales],['customers',customers],['expenses',expenses],['moves',moves]].forEach(([k,v])=>localStorage.setItem('ms_'+k,JSON.stringify(v)))}
+const LOCAL_DB_NAME='mystore_owner_local',LOCAL_DB_VERSION=1,LOCAL_KEYS=['products','sales','customers','expenses','moves'];
+let localDb=null,localDbWriteQueue=Promise.resolve(),localDbState='Mempersiapkan database lokal...';
+function openLocalDatabase(){return new Promise((resolve,reject)=>{const req=indexedDB.open(LOCAL_DB_NAME,LOCAL_DB_VERSION);req.onupgradeneeded=()=>{const db=req.result;if(!db.objectStoreNames.contains('records'))db.createObjectStore('records',{keyPath:'key'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||new Error('Database lokal gagal dibuka'))})}
+function localDbGet(key){return new Promise((resolve,reject)=>{const req=localDb.transaction('records','readonly').objectStore('records').get(key);req.onsuccess=()=>resolve(req.result?.value);req.onerror=()=>reject(req.error)})}
+function localDbPutMany(entries){return new Promise((resolve,reject)=>{const tx=localDb.transaction('records','readwrite'),store=tx.objectStore('records');entries.forEach(([key,value])=>store.put({key,value}));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Penyimpanan dibatalkan'))})}
+async function initLocalDatabase(){
+ try{localDb=await openLocalDatabase();const marker=await localDbGet('_migration_v1');
+  if(!marker){await localDbPutMany([...LOCAL_KEYS.map(k=>[k,read(k,[])]),['_migration_v1',{completedAt:new Date().toISOString(),source:'localStorage'}]]);localDbState='Database lokal aktif · data lama dimigrasikan'}
+  else{for(const k of LOCAL_KEYS){const value=await localDbGet(k);if(Array.isArray(value)){if(k==='products')products=value;if(k==='sales')sales=value;if(k==='customers')customers=value;if(k==='expenses')expenses=value;if(k==='moves')moves=value}}localDbState='Database lokal aktif'}
+  window.msLocalDbReady=true;if(window.page)window.page(active||'home');
+ }catch(e){localDbState='Mode kompatibilitas lokal · IndexedDB tidak tersedia';window.msLocalDbReady=false;console.error('MyStore local database:',e)}
+ const status=document.getElementById('localDbStatus');if(status)status.textContent=localDbState;
+}
+function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>localStorage.setItem('ms_'+k,JSON.stringify(snapshot[k])));if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});return localDbWriteQueue}
+window.msLocalDbReady=false;
+window.msLocalDbPromise=new Promise(resolve=>{window.msResolveLocalDb=resolve});
 function head(title,action=''){return '<div class="pagehead"><h2>'+title+'</h2>'+action+'</div>'}
 function field(label,id,placeholder='',type='text',value=''){return '<label>'+label+'</label><input id="'+id+'" type="'+type+'" placeholder="'+placeholder+'" value="'+esc(value)+'">'}
 function productForm(p={}){let editing=p.id!=null;$('#app').innerHTML=head(editing?'Edit Produk':'Tambah Produk')+'<section class="card"><div class="formgrid">'+field('Nama produk *','pname','Contoh: Kemeja Linen','text',p.name||'')+field('SKU / Barcode','psku','Kode barang','text',p.sku||'')+field('Kategori','pcat','Atasan / Bawahan','text',p.category||'')+field('Foto URL (opsional)','pimg','https://...','text',p.image||'')+field('Harga modal','pcost','0','number',p.cost||'')+field('Harga jual *','pprice','0','number',p.price||'')+field('Stok','pstock','0','number',p.stock??'')+field('Minimum stok','pmin','3','number',p.min??3)+field('Ukuran','psize','S, M, L, XL','text',p.size||'All size')+field('Warna','pcolor','Hitam, putih','text',p.color||'')+'</div><div class="actions"><button onclick="saveProduct(\''+(p.id||'')+'\')">Simpan Produk</button><button class="secondary" onclick="page(\'products\')">Batal</button></div></section>'}
@@ -77,6 +92,7 @@ function exportCSV(type){let rows,filename;if(type==='products'){rows=[['SKU','N
 function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({products,sales,customers,expenses,moves,version:2},null,2)],{type:'application/json'}));a.download='mystore-backup-'+today()+'.json';a.click()}
 function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!confirm('Pulihkan data? Data saat ini akan diganti.'))return;products=d.products||[];sales=d.sales||[];customers=d.customers||[];expenses=d.expenses||[];moves=d.moves||[];save();alert('Backup berhasil dipulihkan');page('home')}catch{alert('File backup tidak valid')}};r.readAsText(f)}
 page('home');
+initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLocalDb(window.msLocalDbReady)});
 </script></main><div id="authGate"><div class="authbox"><h2>MyStore</h2><p class="muted">Masuk menggunakan akun Owner atau Karyawan.</p><form id="loginForm"><label>Email</label><input id="loginEmail" type="email" autocomplete="username" required placeholder="nama@email.com"><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Password akun"><button id="loginBtn" type="submit">Masuk</button></form><div id="authMsg"></div></div></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -90,12 +106,13 @@ page('home');
  function showGate(text){document.body.classList.add('auth-pending');gate.style.display='flex';msg.textContent=text||''}
  async function enter(session){
   if(!session){window.msUser=null;window.msProfile=null;showGate('');return}
+  await window.msLocalDbPromise;
   const {data,error}=await client.from('profiles').select('id,store_id,full_name,role,is_active').eq('id',session.user.id).single();
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil belum terdaftar atau akun dinonaktifkan. Hubungi Owner.');return}
   window.msUser=session.user;window.msProfile=data;
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
-  document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN')+'　<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
+  document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN')+' <span id="localDbStatus" class="muted">'+(window.msLocalDbReady?'Database lokal aktif':'Mode kompatibilitas lokal')+'</span>　<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
   document.querySelectorAll('#tabs button').forEach(b=>{const ownerOnly=['finance','reports'].includes(b.dataset.page);b.style.display=ownerOnly&&data.role!=='owner'?'none':''});
   if(window.page)window.page('home');
  }
