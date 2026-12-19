@@ -225,6 +225,16 @@ public class LocalStoreBridgePlugin extends Plugin {
     }, "MyStore-employee-pairing").start();
   }
 
+  private String asciiJson(String value) {
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < value.length(); i++) {
+      char ch = value.charAt(i);
+      if (ch > 0x7e) out.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int)ch));
+      else out.append(ch);
+    }
+    return out.toString();
+  }
+
   @PluginMethod public void submitOwnerTransaction(PluginCall call) {
     String host = call.getString("host", "");
     int port = call.getInt("port", 18765);
@@ -245,7 +255,7 @@ public class LocalStoreBridgePlugin extends Plugin {
         connection.setDoOutput(true);
         connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
         connection.setRequestProperty("Authorization", "Bearer " + deviceToken);
-        byte[] body = transaction.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] body = asciiJson(transaction.toString()).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         if (body.length > 65536) throw new java.io.IOException("Ukuran transaksi terlalu besar.");
         connection.setFixedLengthStreamingMode(body.length);
         try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
