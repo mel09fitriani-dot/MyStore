@@ -56,6 +56,10 @@ Deno.serve(async (req) => {
   if (/^62/.test(phone)) phone = "+" + phone;
   if (!/^\+62[0-9]{8,13}$/.test(phone) || !full_name || password.length < 8)
     return json({ error: "Nama wajib diisi, nomor HP Indonesia harus valid, password minimal 8 karakter." }, 400);
+  if (!branch_id) return json({ error: "Cabang penempatan wajib dipilih." }, 400);
+  const { data: branch, error: branchError } = await admin.from("branches")
+    .select("id").eq("id", branch_id).eq("store_id", owner.store_id).eq("is_active", true).maybeSingle();
+  if (branchError || !branch) return json({ error: "Cabang tidak valid atau bukan milik toko Owner ini." }, 400);
 
   const employee_code = "EMP-" + crypto.randomUUID().slice(0, 8).toUpperCase();
   // Supabase Phone Auth may be disabled on projects. Use a deterministic,
