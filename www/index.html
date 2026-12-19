@@ -273,7 +273,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   window.msUser=session.user;window.msProfile=data;
   if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
   if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);console.info('MyStore Owner LAN paired:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
-  try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data:',e);alert('Data cloud belum dapat dimuat: '+e.message)}
+  if(data.role==='owner'){try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data (fallback ke database lokal Owner):',e)}}else{console.info('Karyawan menggunakan jalur Owner LAN; tidak membaca tabel store_data Supabase')}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   if(window.msOwnerRetryTimer)clearInterval(window.msOwnerRetryTimer);
   if(data.role==='employee')window.msOwnerRetryTimer=setInterval(()=>{if(navigator.onLine&&sales.some(x=>x.cashierId===window.msUser?.id&&x.cloudStatus==='pending'))retryOwnerDiscovery()},20000);
