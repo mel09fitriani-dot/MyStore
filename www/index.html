@@ -34,29 +34,10 @@ async function initLocalDatabase(){
  }catch(e){localDbState='Mode kompatibilitas lokal · IndexedDB tidak tersedia';window.msLocalDbReady=false;console.error('MyStore local database:',e)}
  const status=document.getElementById('localDbStatus');if(status)status.textContent=localDbState;
 }
-function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});scheduleStoreCloudSync();scheduleOwnerCatalogSync();return localDbWriteQueue}
-let msCloudSyncTimer=null,msCloudLoading=false;
-async function loadStoreDataFromCloud(){
- if(!window.msSupabase||!window.msProfile)return;
- const {data,error}=await window.msSupabase.from('store_data').select('dataset,payload').eq('store_id',window.msProfile.store_id);
- if(error)throw error;
- msCloudLoading=true;
- for(const row of data||[]){if(!Array.isArray(row.payload))continue;
-  if(row.dataset==='customers')customers=row.payload;
-  if(row.dataset==='expenses')expenses=row.payload;
-  if(row.dataset==='moves')moves=row.payload;
- }
- msCloudLoading=false;
- await save();
-}
-async function syncStoreDataToCloud(){
- if(msCloudLoading||!window.msSupabase||!window.msProfile||window.msProfile.role!=='owner')return;
- const datasets={customers,expenses,moves};
- const rows=Object.entries(datasets).map(([dataset,payload])=>({store_id:window.msProfile.store_id,dataset,payload,updated_by:window.msUser.id,updated_at:new Date().toISOString()}));
- const {error}=await window.msSupabase.from('store_data').upsert(rows,{onConflict:'store_id,dataset'});
- if(error){console.error('MyStore cloud data sync:',error);return false}
- return true;
-}
+function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});scheduleOwnerCatalogSync();return localDbWriteQueue}
+// Operational datasets are private: no Supabase read/write for store data.
+async function loadStoreDataFromCloud(){return false}
+async function syncStoreDataToCloud(){return false}
 let msOwnerCatalogTimer=null;
 async function publishOwnerCatalog(){
  if(window.msProfile?.role!=='owner'||!window.msProfile.store_id)return false;
@@ -107,10 +88,7 @@ async function syncOwnerLanTransactions(){
 }
 window.syncOwnerLanTransactions=syncOwnerLanTransactions;
 window.msSyncStoreData=syncStoreDataToCloud;
-function scheduleStoreCloudSync(){
- if(msCloudLoading||!window.msProfile||window.msProfile.role!=='owner')return;
- clearTimeout(msCloudSyncTimer);msCloudSyncTimer=setTimeout(()=>syncStoreDataToCloud(),900);
-}
+function scheduleStoreCloudSync(){return false}
 window.msLocalDbReady=false;
 window.msLocalDbPromise=new Promise(resolve=>{window.msResolveLocalDb=resolve});
 initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLocalDb()});
@@ -293,24 +271,18 @@ function qtyCart(id,delta){
  posPage();
 }
 async function syncSaleToCloud(sale){
- if(!window.msSupabase||!window.msUser||!window.msProfile)throw new Error('Sesi login belum tersedia');
- if(window.msProfile.role==='employee'){
-  const pair=read('owner_device_pair',null);
-  const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
-  if(!pair?.device_token||!pair?.host||!bridge?.submitOwnerTransaction)throw new Error('HP Owner belum terhubung. Transaksi disimpan dalam antrean dan akan dikirim otomatis saat Owner tersedia.');
-  const payload={...sale,store_id:window.msProfile.store_id,cashierId:window.msUser.id,cashierName:window.msProfile.full_name};
-  const ack=await bridge.submitOwnerTransaction({host:pair.host,port:pair.port||18765,deviceToken:pair.device_token,transaction:payload});
-  if(!ack?.accepted||ack.invoice!==sale.invoice)throw new Error('Konfirmasi penerimaan Owner tidak valid.');
-  sale.cloudStatus='owner_received';sale.ownerReceivedAt=new Date().toISOString();sale.cloudError=null;await save();return ack;
+ if(!window.msUser||!window.msProfile)throw new Error('Sesi login belum tersedia');
+ if(window.msProfile.role==='owner'){
+  sale.cloudStatus='owner_processed';sale.cloudSyncedAt=null;sale.cloudId=null;sale.cloudError=null;
+  await save();return {local:true,owner_processed:true};
  }
- const customer=customers.find(x=>String(x.id)===String(sale.customer));
- const {data,error}=await window.msSupabase.rpc('record_sale',{
-  p_invoice:sale.invoice,p_discount:sale.discount||0,p_payment_method:sale.payment,
-  p_customer_name:customer?.name||null,
-  p_items:sale.items.map(x=>({id:String(x.id),name:x.name,sku:x.sku||'',qty:x.qty,price:x.price,cost:x.cost||0,discount:Number(x.discount||0),discountPercent:Number(x.discountPercent||0),subtotal:Number(x.subtotal??(x.price*x.qty)),lineTotal:Number(x.lineTotal??(x.price*x.qty-(x.discount||0)))}))
- });
- if(error)throw error;
- sale.cloudStatus='synced';sale.cloudId=data?.sale_id||null;sale.cloudSyncedAt=new Date().toISOString();sale.cloudError=null;save();return data;
+ const pair=read('owner_device_pair',null);
+ const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+ if(!pair?.device_token||!pair?.host||!bridge?.submitOwnerTransaction)throw new Error('HP Owner belum terhubung. Transaksi tetap dalam antrean lokal dan akan dikirim saat Owner tersedia.');
+ const payload={...sale,store_id:window.msProfile.store_id,cashierId:window.msUser.id,cashierName:window.msProfile.full_name};
+ const ack=await bridge.submitOwnerTransaction({host:pair.host,port:pair.port||18765,deviceToken:pair.device_token,transaction:payload});
+ if(!ack?.accepted||ack.invoice!==sale.invoice)throw new Error('Konfirmasi penerimaan Owner tidak valid.');
+ sale.cloudStatus='owner_received';sale.ownerReceivedAt=new Date().toISOString();sale.cloudError=null;await save();return ack;
 }
 async function syncPendingSales(){
  if(!window.msUser||!window.msProfile)return {sent:0,failed:0};
@@ -495,7 +467,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   window.msUser=session.user;window.msProfile=data;
   if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();await publishOwnerCatalog();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
   if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);await pullOwnerCatalog();console.info('MyStore Owner LAN paired and catalog loaded:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN/katalog belum siap:',e.message)}}
-  if(data.role==='owner'){try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data (fallback ke database lokal Owner):',e)}}else{console.info('Karyawan menggunakan jalur Owner LAN; tidak membaca tabel store_data Supabase')}
+  if(data.role==='owner'){console.info('Owner menggunakan database lokal; data operasional tidak disinkronkan ke Supabase')}else{console.info('Karyawan menggunakan cache lokal dan jalur Owner LAN; data operasional tidak disinkronkan ke Supabase')}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   if(window.msOwnerRetryTimer)clearInterval(window.msOwnerRetryTimer);
   if(data.role==='employee')window.msOwnerRetryTimer=setInterval(async()=>{if(!navigator.onLine)return;try{if(!read('owner_device_pair',null)?.device_token)await retryOwnerDiscovery();await pullOwnerCatalog();await syncPendingSales()}catch(e){console.warn('MyStore LAN retry:',e.message)}},20000);if(data.role==='owner'&&window.msOwnerLedgerTimer)clearInterval(window.msOwnerLedgerTimer);if(data.role==='owner')window.msOwnerLedgerTimer=setInterval(()=>syncOwnerLanTransactions().catch(e=>console.warn('Owner LAN ledger:',e.message)),5000);
