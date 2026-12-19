@@ -26,6 +26,9 @@ jobs:
         run: npx cap add android
       - name: Sync Android project
         run: npx cap sync android
+      - name: Add camera permission for barcode scanning
+        run: |
+          sed -i '/<application/i\\    <uses-permission android:name="android.permission.CAMERA" />' android/app/src/main/AndroidManifest.xml
       - name: Build debug APK
         working-directory: android
         run: |
