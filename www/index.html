@@ -120,7 +120,7 @@ async function syncOwnerLanTransactions(){
  if(window.msProfile?.role!=='owner')return {received:0,skipped:0};
  const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
  if(!bridge?.getOwnerTransactions)return {received:0,skipped:0};
- const result=await bridge.getOwnerTransactions({storeId:window.msProfile.store_id});
+ const result=await bridge.getOwnerTransactions({storeId:window.msProfile.store_id,branchId:msActiveBranchId});
  let received=0,skipped=0;
  for(const row of (result?.transactions||[])){
   const sale=row?.payload;if(!sale?.invoice||sale.store_id!==window.msProfile.store_id||sale.branch_id!==msActiveBranchId){skipped++;continue}
