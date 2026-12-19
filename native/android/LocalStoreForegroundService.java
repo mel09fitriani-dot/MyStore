@@ -1,6 +1,8 @@
 package id.mystore.retail;
 
 import android.app.*;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
 import android.content.Intent;
 import android.os.Build;
 import android.os.IBinder;
@@ -15,6 +17,8 @@ public class LocalStoreForegroundService extends Service {
   private volatile boolean running = false;
   private ServerSocket serverSocket;
   private Thread serverThread;
+  private NsdManager nsdManager;
+  private NsdManager.RegistrationListener registrationListener;
 
   @Override public void onCreate() {
     super.onCreate();
@@ -58,6 +62,7 @@ public class LocalStoreForegroundService extends Service {
         serverSocket = new ServerSocket();
         serverSocket.setReuseAddress(true);
         serverSocket.bind(new InetSocketAddress(PORT));
+        registerLanService();
         while (running) {
           Socket s = serverSocket.accept();
           new Thread(() -> handle(s), "MyStore-LAN-client").start();
@@ -67,6 +72,35 @@ public class LocalStoreForegroundService extends Service {
       } finally { running = false; }
     }, "MyStore-LAN-server");
     serverThread.start();
+  }
+
+  private void registerLanService() {
+    try {
+      nsdManager = (NsdManager)getSystemService(NSD_SERVICE);
+      NsdServiceInfo info = new NsdServiceInfo();
+      info.setServiceName("MyStore-Owner");
+      info.setServiceType("_mystore._tcp.");
+      info.setPort(PORT);
+      registrationListener = new NsdManager.RegistrationListener() {
+        @Override public void onServiceRegistered(NsdServiceInfo serviceInfo) {
+          android.util.Log.i("MyStoreLAN", "Owner service published: " + serviceInfo.getServiceName());
+        }
+        @Override public void onRegistrationFailed(NsdServiceInfo serviceInfo, int errorCode) {
+          android.util.Log.e("MyStoreLAN", "NSD registration failed: " + errorCode);
+        }
+        @Override public void onServiceUnregistered(NsdServiceInfo serviceInfo) {}
+        @Override public void onUnregistrationFailed(NsdServiceInfo serviceInfo, int errorCode) {
+          android.util.Log.w("MyStoreLAN", "NSD unregistration failed: " + errorCode);
+        }
+      };
+      nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, registrationListener);
+    } catch (Exception e) { android.util.Log.e("MyStoreLAN", "Cannot publish LAN service", e); }
+  }
+
+  private void unregisterLanService() {
+    try { if (nsdManager != null && registrationListener != null) nsdManager.unregisterService(registrationListener); }
+    catch (Exception ignored) {}
+    registrationListener = null;
   }
 
   private void handle(Socket socket) {
@@ -91,6 +125,7 @@ public class LocalStoreForegroundService extends Service {
   }
 
   private synchronized void stopServer() {
+    unregisterLanService();
     running = false;
     try { if (serverSocket != null) serverSocket.close(); } catch (Exception ignored) {}
     serverSocket = null;
