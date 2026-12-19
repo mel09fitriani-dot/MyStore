@@ -143,6 +143,47 @@ public class LocalStoreBridgePlugin extends Plugin {
     }
   }
 
+  @PluginMethod public void checkOwnerHealth(PluginCall call) {
+    String host = call.getString("host", "");
+    int port = call.getInt("port", 18765);
+    if (host.isEmpty() || port < 1 || port > 65535) {
+      call.reject("Alamat Owner tidak valid.");
+      return;
+    }
+    new Thread(() -> {
+      java.net.HttpURLConnection connection = null;
+      try {
+        java.net.URL url = new java.net.URL("http://" + host + ":" + port + "/health");
+        connection = (java.net.HttpURLConnection)url.openConnection();
+        connection.setRequestMethod("GET");
+        connection.setConnectTimeout(3500);
+        connection.setReadTimeout(3500);
+        connection.setUseCaches(false);
+        int status = connection.getResponseCode();
+        if (status != 200) throw new java.io.IOException("HTTP " + status);
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        try (java.io.InputStream input = connection.getInputStream()) {
+          byte[] buffer = new byte[1024]; int count;
+          while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        }
+        JSObject health = new JSObject(output.toString("UTF-8"));
+        if (!"mystore-lan".equals(health.getString("service")) || !"ready".equals(health.getString("status"))) {
+          throw new java.io.IOException("Layanan Owner belum siap.");
+        }
+        JSObject result = new JSObject();
+        result.put("reachable", true);
+        result.put("host", host);
+        result.put("port", port);
+        result.put("stage", health.getString("stage"));
+        call.resolve(result);
+      } catch (Exception e) {
+        call.reject("HP Owner ditemukan, tetapi layanan LAN tidak merespons: " + e.getMessage(), e);
+      } finally {
+        if (connection != null) connection.disconnect();
+      }
+    }, "MyStore-Owner-health").start();
+  }
+
   @PluginMethod public void stopOwnerService(PluginCall call) {
     Intent intent = new Intent(getContext(), LocalStoreForegroundService.class);
     intent.setAction(LocalStoreForegroundService.ACTION_STOP);
