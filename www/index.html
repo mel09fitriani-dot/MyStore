@@ -166,6 +166,15 @@ function addCart(id){let p=products.find(x=>x.id===id),c=cart.find(x=>x.id===id)
 function qtyCart(id,d){let c=cart.find(x=>x.id===id),p=products.find(x=>x.id===id);if(!c)return;c.qty+=d;if(c.qty<1)cart=cart.filter(x=>x.id!==id);if(p&&c.qty>p.stock)c.qty=p.stock;posPage()}
 async function syncSaleToCloud(sale){
  if(!window.msSupabase||!window.msUser||!window.msProfile)throw new Error('Sesi login belum tersedia');
+ if(window.msProfile.role==='employee'){
+  const pair=read('owner_device_pair',null);
+  const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+  if(!pair?.device_token||!pair?.host||!bridge?.submitOwnerTransaction)throw new Error('HP Owner belum terhubung. Transaksi disimpan dalam antrean dan akan dikirim otomatis saat Owner tersedia.');
+  const payload={...sale,store_id:window.msProfile.store_id,cashierId:window.msUser.id,cashierName:window.msProfile.full_name};
+  const ack=await bridge.submitOwnerTransaction({host:pair.host,port:pair.port||18765,deviceToken:pair.device_token,transaction:payload});
+  if(!ack?.accepted||ack.invoice!==sale.invoice)throw new Error('Konfirmasi penerimaan Owner tidak valid.');
+  sale.cloudStatus='owner_received';sale.ownerReceivedAt=new Date().toISOString();sale.cloudError=null;await save();return ack;
+ }
  const customer=customers.find(x=>String(x.id)===String(sale.customer));
  const {data,error}=await window.msSupabase.rpc('record_sale',{
   p_invoice:sale.invoice,p_discount:sale.discount||0,p_payment_method:sale.payment,
