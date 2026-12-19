@@ -131,7 +131,7 @@ public class LocalStoreForegroundService extends Service {
         if (registered == null || deviceToken.length() < 32) {
           writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"invalid_device_token\\"}"); return;
         }
-        String[] identity = registered.split("\\\\|", 2);
+        String[] identity = registered.split("\\|", 2);
         if (identity.length != 2) { writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"invalid_device_token\\"}"); return; }
         JSONArray catalog = OwnerLedger.readCatalog(this, identity[1]);
         JSONObject result = new JSONObject(); result.put("store_id", identity[1]); result.put("products", catalog);
