@@ -28,50 +28,36 @@ window.msLocalDbPromise=new Promise(resolve=>{window.msResolveLocalDb=resolve});
 function head(title,action=''){return '<div class="pagehead"><h2>'+title+'</h2>'+action+'</div>'}
 function field(label,id,placeholder='',type='text',value=''){return '<label>'+label+'</label><input id="'+id+'" type="'+type+'" placeholder="'+placeholder+'" value="'+esc(value)+'">'}
 let msScannerStream=null,msScannerFrame=null;
+let msOcrWorkerPromise=null;
 async function loadTesseract(){if(window.Tesseract)return window.Tesseract;await new Promise((resolve,reject)=>{let sc=document.createElement('script');sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';sc.onload=resolve;sc.onerror=()=>reject(new Error('Gagal memuat mesin OCR. Periksa koneksi internet.'));document.head.appendChild(sc)});return window.Tesseract}
-async function startBarcodeScan(targetId){if(!navigator.mediaDevices?.getUserMedia)return alert('Akses kamera tidak tersedia.');try{let wrap=document.createElement('div');wrap.id='msScannerModal';wrap.style='position:fixed;inset:0;z-index:9999;background:#000d;display:flex;align-items:center;justify-content:center;padding:18px';wrap.innerHTML='<div style="background:white;border-radius:16px;padding:16px;width:100%;max-width:480px"><h3>Scan Kode Tulisan Produk</h3><div style="position:relative"><video id="msScanVideo" autoplay muted playsinline style="width:100%;max-height:58vh;object-fit:cover;border-radius:10px;background:#111"></video><div style="position:absolute;left:8%;right:8%;top:56%;height:22%;border:3px solid #d4af65;border-radius:10px;box-shadow:0 0 0 999px #0002;pointer-events:none"></div></div><p id="msScanStatus" class="muted">Posisikan tulisan kode di dalam kotak. Dekatkan kamera agar huruf terlihat tajam.</p><div class="actions"><button type="button" id="msReadTextBtn" onclick="readProductCodeText()">Baca Kode</button><button type="button" class="secondary" onclick="stopBarcodeScan()">Tutup Kamera</button></div><div><label>Koreksi kode jika hasil OCR keliru</label><input id="msManualCode" placeholder="Contoh: ABC-48" autocapitalize="characters"></div><button type="button" class="secondary" onclick="useManualProductCode()">Gunakan Kode Ini</button><p class="muted">Untuk tulisan tangan, hasil OCR bisa keliru. Periksa dan koreksi sebelum digunakan.</p></div>';document.body.appendChild(wrap);let video=wrap.querySelector('video');msScannerStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});video.srcObject=msScannerStream;await video.play();window.msOcrTargetId=targetId}catch(e){stopBarcodeScan();alert('Kamera gagal dibuka: '+e.message)}}
+async function getMsOcrWorker(){if(!msOcrWorkerPromise){msOcrWorkerPromise=(async()=>{let T=await loadTesseract();let worker=await T.createWorker('eng',1);await worker.setParameters({tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',tessedit_pageseg_mode:'8',preserve_interword_spaces:'0'});return worker})().catch(e=>{msOcrWorkerPromise=null;throw e})}return msOcrWorkerPromise}
+async function startBarcodeScan(targetId){if(!navigator.mediaDevices?.getUserMedia)return alert('Akses kamera tidak tersedia.');try{let wrap=document.createElement('div');wrap.id='msScannerModal';wrap.style='position:fixed;inset:0;z-index:9999;background:#000d;display:flex;align-items:center;justify-content:center;padding:18px';wrap.innerHTML='<div style="background:white;border-radius:16px;padding:16px;width:100%;max-width:480px"><h3>Scan Kode Tulisan Produk</h3><div style="position:relative"><video id="msScanVideo" autoplay muted playsinline style="width:100%;max-height:58vh;object-fit:cover;border-radius:10px;background:#111"></video><div style="position:absolute;left:8%;right:8%;top:56%;height:22%;border:3px solid #d4af65;border-radius:10px;box-shadow:0 0 0 999px #0002;pointer-events:none"></div></div><p id="msScanStatus" class="muted">Arahkan kode ke kotak. Mesin OCR disiapkan saat kamera dibuka...</p><div class="actions"><button type="button" id="msReadTextBtn" onclick="readProductCodeText()">Baca Kode</button><button type="button" class="secondary" onclick="stopBarcodeScan()">Tutup Kamera</button></div><div><label>Koreksi kode jika hasil OCR keliru</label><input id="msManualCode" placeholder="Contoh: ABC-48" autocapitalize="characters"></div><button type="button" class="secondary" onclick="useManualProductCode()">Gunakan Kode Ini</button><p class="muted">Pastikan tulisan memenuhi kotak, fokus, dan cukup terang. Periksa hasil sebelum digunakan.</p></div>';document.body.appendChild(wrap);let video=wrap.querySelector('video');window.msOcrTargetId=targetId;msScannerStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});video.srcObject=msScannerStream;await video.play();getMsOcrWorker().then(()=>{let st=document.getElementById('msScanStatus');if(st)st.textContent='Siap membaca. Posisikan kode di dalam kotak lalu tekan Baca Kode.'}).catch(e=>{let st=document.getElementById('msScanStatus');if(st)st.textContent='Mesin OCR gagal dimuat: '+e.message})}catch(e){stopBarcodeScan();alert('Kamera gagal dibuka: '+e.message)}}
 async function readProductCodeText(){
  let video=document.getElementById('msScanVideo'),status=document.getElementById('msScanStatus'),btn=document.getElementById('msReadTextBtn');
  if(!video||video.readyState<2)return alert('Kamera belum siap.');
- btn.disabled=true;status.textContent='Memproses tulisan di dalam kotak...';
+ btn.disabled=true;status.textContent='Membaca kode...';
  try{
   let vw=video.videoWidth,vh=video.videoHeight,box=video.getBoundingClientRect();
   if(!vw||!vh||!box.width||!box.height)throw new Error('Kamera belum fokus.');
-  // Map the visible guide rectangle back to the real camera frame (including object-fit:cover).
-  let guide=video.parentElement.querySelector('div[style*="position:absolute"]');
-  let gr=guide.getBoundingClientRect(),scale=Math.max(box.width/vw,box.height/vh);
-  let renderedW=vw*scale,renderedH=vh*scale,offsetX=(renderedW-box.width)/2,offsetY=(renderedH-box.height)/2;
-  let x=Math.max(0,Math.round(((gr.left-box.left)+offsetX)/scale));
-  let y=Math.max(0,Math.round(((gr.top-box.top)+offsetY)/scale));
+  let guide=video.parentElement.querySelector('div[style*="position:absolute"]'),gr=guide.getBoundingClientRect();
+  let scale=Math.max(box.width/vw,box.height/vh),renderedW=vw*scale,renderedH=vh*scale;
+  let x=Math.max(0,Math.round(((gr.left-box.left)+(renderedW-box.width)/2)/scale));
+  let y=Math.max(0,Math.round(((gr.top-box.top)+(renderedH-box.height)/2)/scale));
   let w=Math.min(vw-x,Math.round(gr.width/scale)),h=Math.min(vh-y,Math.round(gr.height/scale));
   if(w<10||h<10)throw new Error('Area kode tidak terdeteksi.');
-  let base=document.createElement('canvas');base.width=w*4;base.height=h*4;
-  let bc=base.getContext('2d',{willReadFrequently:true});bc.imageSmoothingEnabled=true;bc.imageSmoothingQuality='high';
-  bc.drawImage(video,x,y,w,h,0,0,base.width,base.height);
-  let T=await loadTesseract(),tries=[];
-  // Keep handwriting strokes in grayscale first; hard thresholding can erase thin pen lines.
-  let gray=document.createElement('canvas');gray.width=base.width;gray.height=base.height;
-  let gc=gray.getContext('2d',{willReadFrequently:true});gc.drawImage(base,0,0);
-  let gi=gc.getImageData(0,0,gray.width,gray.height),gd=gi.data;
-  for(let k=0;k<gd.length;k+=4){let v=(gd[k]*.299+gd[k+1]*.587+gd[k+2]*.114);v=Math.max(0,Math.min(255,(v-115)*1.45+128));gd[k]=gd[k+1]=gd[k+2]=v;}
-  gc.putImageData(gi,0,0);
-  let bw=document.createElement('canvas');bw.width=gray.width;bw.height=gray.height;
-  let wc=bw.getContext('2d',{willReadFrequently:true});wc.drawImage(gray,0,0);
-  let wi=wc.getImageData(0,0,bw.width,bw.height),wd=wi.data;
-  for(let k=0;k<wd.length;k+=4){let v=(wd[k]+wd[k+1]+wd[k+2])/3;v=v>165?255:0;wd[k]=wd[k+1]=wd[k+2]=v;}
-  wc.putImageData(wi,0,0);
-  let opts={tessedit_char_whitelist:'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-',preserve_interword_spaces:'0'};
-  for(let [img,psm] of [[gray,'7'],[gray,'8'],[bw,'7']]){
-   let res=await T.recognize(img,'eng',{...opts,tessedit_pageseg_mode:psm});
-   let raw=(res.data.text||'').toUpperCase().replace(/[^A-Z0-9-]/g,'');
-   tries.push({raw,confidence:Number(res.data.confidence)||0});
-  }
-  tries.sort((u,v)=>v.confidence-u.confidence);
-  let best=tries.find(t=>t.raw.length>=3&&t.confidence>=35);
-  let code=best?best.raw:'';
-  let manual=document.getElementById('msManualCode');
-  if(code&&manual)manual.value=code;
-  status.textContent=code?'Kandidat OCR: '+code+' (akurasi '+Math.round(best.confidence)+'%). Pastikan sesuai tulisan sebelum digunakan.':'Tulisan belum terbaca dengan yakin. Perjelas fokus/pencahayaan atau ketik kode secara manual.';
+  // One optimized image and one persistent OCR worker: avoids three slow worker startups per scan.
+  let canvas=document.createElement('canvas');canvas.width=Math.min(1800,w*3);canvas.height=Math.round(canvas.width*h/w);
+  let ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(video,x,y,w,h,0,0,canvas.width,canvas.height);
+  let im=ctx.getImageData(0,0,canvas.width,canvas.height),d=im.data;
+  for(let k=0;k<d.length;k+=4){let gray=d[k]*.299+d[k+1]*.587+d[k+2]*.114;let v=Math.max(0,Math.min(255,(gray-105)*1.35+128));d[k]=d[k+1]=d[k+2]=v}
+  ctx.putImageData(im,0,0);
+  let worker=await getMsOcrWorker(),res=await worker.recognize(canvas);
+  let raw=(res.data.text||'').toUpperCase().replace(/[^A-Z0-9-]/g,'');
+  let confidence=Number(res.data.confidence)||0;
+  let code=raw.length>=3&&confidence>=25?raw:'';
+  let manual=document.getElementById('msManualCode');if(code&&manual)manual.value=code;
+  status.textContent=code?'Kandidat: '+code+' (akurasi '+Math.round(confidence)+'%). Periksa sebelum digunakan.':'Belum terbaca jelas. Dekatkan/fokuskan kamera atau ketik kode manual.';
   if(!code&&manual)manual.focus();
  }catch(e){status.textContent='OCR gagal: '+e.message+'. Kamu tetap bisa mengetik kode manual.'}
  finally{if(document.getElementById('msReadTextBtn'))document.getElementById('msReadTextBtn').disabled=false}
