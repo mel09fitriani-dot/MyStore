@@ -216,8 +216,16 @@ async function employeesPage(){
  try{
   const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone,employee_code,is_active').eq('store_id',window.msProfile.store_id).eq('role','employee').order('full_name');
   if(error)throw error;
-  $('#employeeList').innerHTML=(data||[]).map(e=>'<div class="item"><span style="flex:1"><strong>'+esc(e.full_name)+'</strong><div class="muted">'+esc(e.employee_code||'-')+' · '+esc(e.phone||'-')+'</div><span class="pill">'+(e.is_active?'Aktif':'Nonaktif')+'</span></span><div class="actions"><button class="small secondary" onclick="editEmployee('+JSON.stringify(e.id)+')">Edit</button><button class="small danger" onclick="toggleEmployee('+JSON.stringify(e.id)+','+(!e.is_active)+')">'+(e.is_active?'Nonaktifkan':'Aktifkan')+'</button></div></div>').join('')||'<div class="empty">Belum ada karyawan.</div>';
+  $('#employeeList').innerHTML=(data||[]).map(e=>'<div class="item"><span style="flex:1"><strong>'+esc(e.full_name)+'</strong><div class="muted">'+esc(e.employee_code||'-')+' · '+esc(e.phone||'-')+'</div><span class="pill">'+(e.is_active?'Aktif':'Nonaktif')+'</span></span><div class="actions"><button class="small secondary" onclick="migrateEmployeeLogin('+JSON.stringify(e.id)+')">Perbaiki Login</button><button class="small secondary" onclick="editEmployee('+JSON.stringify(e.id)+')">Edit</button><button class="small danger" onclick="toggleEmployee('+JSON.stringify(e.id)+','+(!e.is_active)+')">'+(e.is_active?'Nonaktifkan':'Aktifkan')+'</button></div></div>').join('')||'<div class="empty">Belum ada karyawan.</div>';
  }catch(e){$('#employeeList').innerHTML='<div class="empty bad">Gagal memuat karyawan: '+esc(e.message)+'</div>'}
+}
+async function migrateEmployeeLogin(id){
+ if(!confirm('Aktifkan login karyawan menggunakan nomor HP dan password awal yang sudah dibuat? Password tidak diubah.'))return;
+ const {data:profile,error:readError}=await window.msSupabase.from('profiles').select('phone').eq('id',id).eq('store_id',window.msProfile.store_id).single();
+ if(readError||!profile?.phone)return alert('Nomor HP karyawan tidak ditemukan.');
+ const {data,error}=await window.msSupabase.functions.invoke('manage-employee',{body:{employee_id:id,phone:profile.phone}});
+ if(error||data?.error)return alert('Migrasi login gagal: '+(error?.message||data.error));
+ alert('Login karyawan sudah diperbaiki. Gunakan nomor HP dan password awal yang sama.');
 }
 async function editEmployee(id){
  const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone,employee_code').eq('id',id).eq('store_id',window.msProfile.store_id).single();
@@ -290,8 +298,12 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
  }
  document.getElementById('loginForm').addEventListener('submit',async e=>{
   e.preventDefault();const btn=document.getElementById('loginBtn');btn.disabled=true;msg.textContent='Memeriksa akun...';
-  const identity=document.getElementById('loginEmail').value.trim(),password=document.getElementById('loginPassword').value;const {data,error}=identity.includes('@')?await client.auth.signInWithPassword({email:identity,password}):await client.auth.signInWithPassword({phone:identity.replace(/^0/,'+62'),password});
-  btn.disabled=false;if(error){msg.textContent='Login gagal: '+error.message;return}await enter(data.session);
+  const identity=document.getElementById('loginEmail').value.trim(),password=document.getElementById('loginPassword').value;
+  const digits=identity.replace(/\\D/g,'');
+  const loginEmail=identity.includes('@')?identity:(digits?'employee.'+(digits.startsWith('0')?'62'+digits.slice(1):digits.startsWith('62')?digits:digits)+'@login.mystore.app':'');
+  try{const {data,error}=await client.auth.signInWithPassword({email:loginEmail,password});
+   btn.disabled=false;if(error){msg.textContent='Login gagal: '+error.message;return}await enter(data.session);
+  }catch(err){btn.disabled=false;msg.textContent='Login gagal: '+(err.message||String(err))}
  });
  window.showEmployeeCreate=()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');let box=document.createElement('div');box.id='msEmployeeModal';box.style='position:fixed;inset:0;z-index:999;background:#0009;display:flex;align-items:center;justify-content:center;padding:18px';box.innerHTML=`<div class="card" style="width:100%;max-width:420px"><h3>Buat Akun Karyawan</h3><label>Nama Karyawan</label><input id="msEmpName" placeholder="Nama lengkap"><label>Nomor HP (+62 atau 08)</label><input id="msEmpPhone" inputmode="tel" placeholder="08xxxxxxxxxx"><label>Password awal</label><input id="msEmpPassword" type="password" minlength="8" placeholder="Minimal 8 karakter"><div id="msEmpMsg" class="muted"></div><div class="actions"><button id="msEmpCreate" onclick="createEmployeeAccount()">Buat Akun</button><button class="secondary" onclick="document.getElementById('msEmployeeModal').remove()">Batal</button></div></div>`;document.body.appendChild(box)};window.createEmployeeAccount=async()=>{let name=document.getElementById('msEmpName').value.trim(),phone=document.getElementById('msEmpPhone').value.trim(),password=document.getElementById('msEmpPassword').value,msg=document.getElementById('msEmpMsg'),btn=document.getElementById('msEmpCreate');if(!name||!phone||password.length<8){msg.textContent='Lengkapi nama, nomor HP dan password minimal 8 karakter.';return}btn.disabled=true;msg.textContent='Membuat akun...';let {data,error}=await client.functions.invoke('create-employee',{body:{full_name:name,phone,password}});btn.disabled=false;if(error){let detail=error.message||'Periksa Edge Function dan konfigurasi Supabase.';try{if(error.context&&typeof error.context.clone==='function'){const raw=await error.context.clone().text();if(raw){try{const parsed=JSON.parse(raw);detail=parsed.error||parsed.message||raw}catch{detail=raw}}}}catch(parseError){console.warn('Tidak dapat membaca detail Edge Function:',parseError)}msg.textContent='Gagal: '+detail;return}msg.textContent='Akun berhasil dibuat. Employee User ID: '+data.employee_code;setTimeout(()=>{document.getElementById('msEmployeeModal')?.remove();if(window.msProfile?.role==='owner')page('employees')},700);}; window.msLogout=async()=>{await client.auth.signOut();showGate('Anda sudah keluar.')};
  client.auth.getSession().then(({data})=>enter(data.session));
