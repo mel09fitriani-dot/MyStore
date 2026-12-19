@@ -441,8 +441,32 @@ function showSaleDetail(index){
  overlay.innerHTML='<div class="card" style="width:100%;max-width:560px;max-height:88vh;overflow:auto;background:#fff;padding:18px"><div class="item"><h3>Detail Transaksi</h3><button class="secondary small" onclick="document.getElementById(&quot;saleDetailModal&quot;).remove()">Tutup ✕</button></div><p><b>'+esc(s.invoice||'-')+'</b><br><span class="muted">'+esc(s.date||'-')+' · '+esc(s.payment||'-')+'</span></p><p class="muted">Kasir: '+esc(s.cashierName||'-')+' · '+items.reduce((n,x)=>n+Number(x.qty||0),0)+' unit</p><div class="tablewrap"><table><thead><tr><th>Produk / Kode</th><th>Qty</th><th>Harga</th><th>Subtotal</th><th>Diskon</th><th>Total</th></tr></thead><tbody>'+items.map(x=>{const sub=Number(x.subtotal??(Number(x.price||0)*Number(x.qty||0))),disc=Number(x.discount||0),net=Number(x.lineTotal??(sub-disc));return '<tr><td><b>'+esc(x.name||'-')+'</b><div class="muted">'+esc(x.sku||x.code||x.id||'-')+'</div></td><td>'+Number(x.qty||0)+'</td><td>'+money(x.price)+'</td><td>'+money(sub)+'</td><td>- '+money(disc)+'</td><td><b>'+money(net)+'</b></td></tr>'}).join('')+'</tbody></table></div><div class="item"><span>Subtotal</span><b>'+money(s.subtotal??sum(items,x=>Number(x.price||0)*Number(x.qty||0)))+'</b></div><div class="item"><span>Total diskon</span><b>- '+money(s.discount||0)+'</b></div><div class="item"><span>Total dibayar</span><b class="total">'+money(s.total??s.finalPrice)+'</b></div><div class="item"><span>Metode pembayaran</span><b>'+esc(s.payment||'-')+'</b></div></div>';
  document.body.appendChild(overlay)
 }
-function exportCSV(type){let rows,filename;if(type==='products'){rows=[['SKU','Nama','Kategori','Modal','Jual','Stok','Ukuran','Warna'],...products.map(x=>[x.sku,x.name,x.category,x.cost,x.price,x.stock,x.size,x.color])];filename='mystore-produk.csv'}else if(type==='expenses'){rows=[['Tanggal','Biaya','Nominal'],...expenses.map(x=>[x.date,x.name,x.amount])];filename='mystore-biaya.csv'}else{rows=[['Invoice','Tanggal','Pembayaran','Subtotal','Diskon','Total','HPP','Laba'],...sales.map(x=>[x.invoice,x.date,x.payment,x.subtotal,x.discount,x.total,x.cost,x.profit])];filename='mystore-penjualan.csv'}let csv=rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\n'),a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=filename;a.click();URL.revokeObjectURL(a.href)}
-function backup(){let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({products,sales,customers,expenses,moves,version:2},null,2)],{type:'application/json'}));a.download='mystore-backup-'+today()+'.json';a.click()}
+
+async function saveExportFile(filename,mimeType,content){
+ const bytes=new TextEncoder().encode(content);let binary='';const chunk=0x8000;
+ for(let i=0;i<bytes.length;i+=chunk)binary+=String.fromCharCode(...bytes.subarray(i,Math.min(i+chunk,bytes.length)));
+ const base64=btoa(binary),bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+ if(bridge?.saveExportFile){
+  await bridge.saveExportFile({filename,mimeType,base64});
+  alert('File berhasil disimpan di folder Download/MyStore: '+filename);
+  return;
+ }
+ const url=URL.createObjectURL(new Blob([content],{type:mimeType}));
+ const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+async function exportCSV(type){
+ let rows,filename;
+ if(type==='products'){rows=[['SKU','Nama','Kategori','Modal','Jual','Stok','Ukuran','Warna'],...products.map(x=>[x.sku,x.name,x.category,x.cost,x.price,x.stock,x.size,x.color])];filename='mystore-produk.csv'}
+ else if(type==='expenses'){rows=[['Tanggal','Biaya','Nominal'],...expenses.map(x=>[x.date,x.name,x.amount])];filename='mystore-biaya.csv'}
+ else{rows=[['Invoice','Tanggal','Pembayaran','Subtotal','Diskon','Total','HPP','Laba'],...sales.map(x=>[x.invoice,x.date,x.payment,x.subtotal,x.discount,x.total,x.cost,x.profit])];filename='mystore-penjualan.csv'}
+ const csv='\\ufeff'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\\r\\n');
+ try{await saveExportFile(filename,'text/csv;charset=utf-8',csv)}catch(e){alert('Unduh CSV gagal: '+(e.message||e))}
+}
+async function backup(){
+ const data=JSON.stringify({products,sales,customers,expenses,moves,version:2},null,2);
+ try{await saveExportFile('mystore-backup-'+today()+'.json','application/json;charset=utf-8',data)}catch(e){alert('Backup gagal disimpan: '+(e.message||e))}
+}
 function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!confirm('Pulihkan data? Data saat ini akan diganti.'))return;products=d.products||[];sales=d.sales||[];customers=d.customers||[];expenses=d.expenses||[];moves=d.moves||[];save();alert('Backup berhasil dipulihkan');page('home')}catch{alert('File backup tidak valid')}};r.readAsText(f)}
 page('home');
 initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLocalDb(window.msLocalDbReady)});
