@@ -1,6 +1,9 @@
 package id.mystore.retail;
 
 import android.app.*;
+import android.content.ContentValues;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
 import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.content.Intent;
@@ -131,6 +134,50 @@ public class LocalStoreForegroundService extends Service {
         writeResponse(out, 200, "OK", json.toString());
         return;
       }
+      if ("POST".equals(method) && "/transactions".equals(path)) {
+        if (contentLength < 1 || contentLength > 65536) {
+          writeResponse(out, 413, "Payload Too Large", "{\\"error\\":\\"invalid_body_size\\"}");
+          return;
+        }
+        String deviceToken = authorization.startsWith("Bearer ") ? authorization.substring(7) : "";
+        String registered = getSharedPreferences("mystore_owner_devices", MODE_PRIVATE).getString(deviceToken, null);
+        if (registered == null || deviceToken.length() < 32) {
+          writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"invalid_device_token\\"}");
+          return;
+        }
+        char[] transactionChars = new char[contentLength];
+        int transactionRead = 0;
+        while (transactionRead < contentLength) {
+          int n = in.read(transactionChars, transactionRead, contentLength - transactionRead);
+          if (n < 0) break;
+          transactionRead += n;
+        }
+        if (transactionRead != contentLength) {
+          writeResponse(out, 400, "Bad Request", "{\\"error\\":\\"incomplete_body\\"}");
+          return;
+        }
+        JSONObject transaction = new JSONObject(new String(transactionChars));
+        String invoice = transaction.optString("invoice", "");
+        String[] identity = registered.split("\\|", 2);
+        if (invoice.isEmpty() || identity.length != 2 || !identity[0].equals(transaction.optString("cashierId")) ||
+            !identity[1].equals(transaction.optString("store_id")) || !transaction.has("items") ||
+            !transaction.opt("items").getClass().equals(JSONArray.class) || transaction.getJSONArray("items").length() == 0) {
+          writeResponse(out, 400, "Bad Request", "{\\"error\\":\\"invalid_transaction\\\"}");
+          return;
+        }
+        ContentValues values = new ContentValues();
+        values.put("invoice", invoice);
+        values.put("employee_id", identity[0]);
+        values.put("store_id", identity[1]);
+        values.put("payload", transaction.toString());
+        values.put("received_at", System.currentTimeMillis());
+        long rowId = new OwnerLedger(this).getWritableDatabase().insertWithOnConflict("transactions", null, values, SQLiteDatabase.CONFLICT_IGNORE);
+        boolean duplicate = rowId == -1;
+        JSONObject ack = new JSONObject();
+        ack.put("accepted", true); ack.put("invoice", invoice); ack.put("already_received", duplicate);
+        writeResponse(out, 200, "OK", ack.toString());
+        return;
+      }
       if (!"POST".equals(method) || !"/pair".equals(path)) {
         writeResponse(out, 404, "Not Found", "{\\"error\\":\\"not_found\\"}");
         return;
@@ -229,6 +276,15 @@ son.JSONObject();
     } catch (Exception e) {
       android.util.Log.w("MyStoreLAN", "Client request failed", e);
     }
+  }
+
+  private static class OwnerLedger extends SQLiteOpenHelper {
+    OwnerLedger(android.content.Context context) { super(context, "mystore_owner_ledger.db", null, 1); }
+    @Override public void onCreate(SQLiteDatabase db) {
+      db.execSQL("CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, received_at INTEGER NOT NULL)");
+      db.execSQL("CREATE INDEX transactions_store_received ON transactions(store_id, received_at)");
+    }
+    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {}
   }
 
   private void writeResponse(OutputStream out, int code, String reason, String body) throws IOException {
