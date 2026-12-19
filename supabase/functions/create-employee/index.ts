@@ -48,6 +48,7 @@ Deno.serve(async (req) => {
     return json({ error: "Profil Owner belum aktif atau belum terhubung ke toko. " + (profileError?.message || "Periksa profil akun pertama dan konfigurasi bootstrap.") }, 403);
 
   const body = await req.json().catch(() => ({}));
+  const branch_id = String(body.branch_id || "");
   const full_name = String(body.full_name || "").trim();
   let phone = String(body.phone || "").replace(/[\s()-]/g, "");
   const password = String(body.password || "");
@@ -67,7 +68,7 @@ Deno.serve(async (req) => {
   if (createError || !created.user) return json({ error: createError?.message || "Gagal membuat akun Auth." }, 400);
 
   const { error: insertError } = await admin.from("profiles").insert({
-    id: created.user.id, store_id: owner.store_id, full_name, role: "employee",
+    id: created.user.id, store_id: owner.store_id, branch_id, full_name, role: "employee",
     is_active: true, phone, employee_code,
   });
   if (insertError) {
