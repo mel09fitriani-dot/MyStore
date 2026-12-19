@@ -39,27 +39,33 @@ async function readProductCodeText(){
  try{
   let vw=video.videoWidth,vh=video.videoHeight,box=video.getBoundingClientRect();
   if(!vw||!vh||!box.width||!box.height)throw new Error('Kamera belum fokus.');
-  let guide=video.parentElement.querySelector('div[style*="position:absolute"]'),gr=guide.getBoundingClientRect();
-  let scale=Math.max(box.width/vw,box.height/vh),renderedW=vw*scale,renderedH=vh*scale;
+  let guide=video.parentElement.querySelector('div[style*="position:absolute"]');
+  if(!guide)throw new Error('Kotak panduan scan tidak ditemukan.');
+  let gr=guide.getBoundingClientRect(),scale=Math.max(box.width/vw,box.height/vh);
+  let renderedW=vw*scale,renderedH=vh*scale;
   let x=Math.max(0,Math.round(((gr.left-box.left)+(renderedW-box.width)/2)/scale));
   let y=Math.max(0,Math.round(((gr.top-box.top)+(renderedH-box.height)/2)/scale));
   let w=Math.min(vw-x,Math.round(gr.width/scale)),h=Math.min(vh-y,Math.round(gr.height/scale));
   if(w<10||h<10)throw new Error('Area kode tidak terdeteksi.');
-  // One optimized image and one persistent OCR worker: avoids three slow worker startups per scan.
-  let canvas=document.createElement('canvas');canvas.width=Math.min(1800,w*3);canvas.height=Math.round(canvas.width*h/w);
+  let canvas=document.createElement('canvas');canvas.width=Math.min(1500,w*3);canvas.height=Math.round(canvas.width*h/w);
   let ctx=canvas.getContext('2d',{willReadFrequently:true});ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
   ctx.drawImage(video,x,y,w,h,0,0,canvas.width,canvas.height);
   let im=ctx.getImageData(0,0,canvas.width,canvas.height),d=im.data;
   for(let k=0;k<d.length;k+=4){let gray=d[k]*.299+d[k+1]*.587+d[k+2]*.114;let v=Math.max(0,Math.min(255,(gray-105)*1.35+128));d[k]=d[k+1]=d[k+2]=v}
   ctx.putImageData(im,0,0);
+  status.textContent='Mesin siap, sedang mengenali tulisan...';
   let worker=await getMsOcrWorker(),res=await worker.recognize(canvas);
   let raw=(res.data.text||'').toUpperCase().replace(/[^A-Z0-9-]/g,'');
-  let confidence=Number(res.data.confidence)||0;
-  let code=raw.length>=3&&confidence>=25?raw:'';
-  let manual=document.getElementById('msManualCode');if(code&&manual)manual.value=code;
-  status.textContent=code?'Kandidat: '+code+' (akurasi '+Math.round(confidence)+'%). Periksa sebelum digunakan.':'Belum terbaca jelas. Dekatkan/fokuskan kamera atau ketik kode manual.';
+  let confidence=Math.round(Number(res.data.confidence)||0);
+  let manual=document.getElementById('msManualCode');
+  let code=raw.length>=2?raw:'';
+  if(code&&manual)manual.value=code;
+  // Put the candidate directly into the actual SKU/search field too; user can still correct it.
+  let target=document.getElementById(window.msOcrTargetId);
+  if(code&&target){target.value=code;target.dispatchEvent(new Event('input',{bubbles:true}));}
+  status.textContent=code?'Hasil scan: '+code+' (akurasi '+confidence+'%). Kode sudah dimasukkan; periksa dan koreksi jika perlu.':'Teks tidak terdeteksi. Pastikan tulisan tepat di dalam kotak, fokus kamera tajam, lalu coba lagi atau ketik manual.';
   if(!code&&manual)manual.focus();
- }catch(e){status.textContent='OCR gagal: '+e.message+'. Kamu tetap bisa mengetik kode manual.'}
+ }catch(e){status.textContent='Scan gagal: '+e.message;console.error('MyStore OCR:',e)}
  finally{if(document.getElementById('msReadTextBtn'))document.getElementById('msReadTextBtn').disabled=false}
 }
 function useManualProductCode(){let value=(document.getElementById('msManualCode')?.value||'').trim().toUpperCase();if(!value)return alert('Masukkan kode produk terlebih dahulu.');let target=document.getElementById(window.msOcrTargetId);if(target){target.value=value;target.dispatchEvent(new Event('input',{bubbles:true}));}stopBarcodeScan()}
