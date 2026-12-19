@@ -9,11 +9,17 @@ import android.os.IBinder;
 import java.io.*;
 import java.net.*;
 import java.nio.charset.StandardCharsets;
+import java.net.HttpURLConnection;
+import java.util.UUID;
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 public class LocalStoreForegroundService extends Service {
   public static final String ACTION_START = "id.mystore.retail.START_LAN";
   public static final String ACTION_STOP = "id.mystore.retail.STOP_LAN";
   private static final int PORT = 18765;
+  private static final String SUPABASE_URL = "https://jobqfkiycwbaovsvadcr.supabase.co";
+  private static final String SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpvYnFma2l5Y3diYW92c3ZhZGNyIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MjcyMTUsImV4cCI6MjExMzIwMzIxNX0.yhVd1JGFfVGiXoPKaYYnzDlnUvTj8uA7V6TDAcE7tO0";
   private volatile boolean running = false;
   private ServerSocket serverSocket;
   private Thread serverThread;
@@ -90,46 +96,129 @@ public class LocalStoreForegroundService extends Service {
         }
         @Override public void onServiceUnregistered(NsdServiceInfo serviceInfo) {}
         @Override public void onUnregistrationFailed(NsdServiceInfo serviceInfo, int errorCode) {
-          android.util.Log.w("MyStoreLAN", "NSD unregistration failed: " + errorCode);
-        }
-      };
-      nsdManager.registerService(info, NsdManager.PROTOCOL_DNS_SD, registrationListener);
-    } catch (Exception e) { android.util.Log.e("MyStoreLAN", "Cannot publish LAN service", e); }
-  }
-
-  private void unregisterLanService() {
-    try { if (nsdManager != null && registrationListener != null) nsdManager.unregisterService(registrationListener); }
-    catch (Exception ignored) {}
-    registrationListener = null;
-  }
-
-  private void handle(Socket socket) {
+          android.util.Log.w("MyStoreLAN", "NSD unregistration fa  private void handle(Socket socket) {
     try (Socket s = socket;
          BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
          OutputStream out = s.getOutputStream()) {
-      s.setSoTimeout(5000);
+      s.setSoTimeout(8000);
       String requestLine = in.readLine();
       if (requestLine == null || requestLine.length() > 2048) {
-        writeResponse(out, 400, "Bad Request", "{\"error\":\"invalid_request\"}");
+        writeResponse(out, 400, "Bad Request", "{\\"error\\":\\"invalid_request\\"}");
         return;
       }
       String[] parts = requestLine.split(" ");
-      String method = parts.length > 0 ? parts[0] : "";
-      String path = parts.length > 1 ? parts[1] : "";
-      int headerBytes = 0;
-      String line;
+      if (parts.length < 2) {
+        writeResponse(out, 400, "Bad Request", "{\\"error\\":\\"invalid_request\\"}");
+        return;
+      }
+      String method = parts[0], path = parts[1];
+      int headerBytes = 0, contentLength = 0;
+      String authorization = "", line;
       while ((line = in.readLine()) != null && !line.isEmpty()) {
         headerBytes += line.length();
         if (headerBytes > 16384) {
-          writeResponse(out, 431, "Request Header Fields Too Large", "{\"error\":\"headers_too_large\"}");
+          writeResponse(out, 431, "Request Header Fields Too Large", "{\\"error\\":\\"headers_too_large\\"}");
           return;
         }
+        String lower = line.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("content-length:")) contentLength = Integer.parseInt(line.substring(line.indexOf(':') + 1).trim());
+        if (lower.startsWith("authorization:")) authorization = line.substring(line.indexOf(':') + 1).trim();
       }
-      if (!"GET".equals(method) || !"/health".equals(path)) {
-        writeResponse(out, 404, "Not Found", "{\"error\":\"not_found\"}");
+      if ("GET".equals(method) && "/health".equals(path)) {
+        JSONObject json = new JSONObject();
+        json.put("service", "mystore-lan"); json.put("status", running ? "ready" : "stopped");
+        json.put("stage", "employee-pairing"); json.put("port", PORT);
+        writeResponse(out, 200, "OK", json.toString());
         return;
       }
-      org.json.JSONObject json = new org.json.JSONObject();
+      if (!"POST".equals(method) || !"/pair".equals(path)) {
+        writeResponse(out, 404, "Not Found", "{\\"error\\":\\"not_found\\"}");
+        return;
+      }
+      if (contentLength < 1 || contentLength > 8192) {
+        writeResponse(out, 413, "Payload Too Large", "{\\"error\\":\\"invalid_body_size\\"}");
+        return;
+      }
+      char[] bodyChars = new char[contentLength];
+      int read = 0;
+      while (read < contentLength) {
+        int n = in.read(bodyChars, read, contentLength - read);
+        if (n < 0) break;
+        read += n;
+      }
+      if (read != contentLength) {
+        writeResponse(out, 400, "Bad Request", "{\\"error\\":\\"incomplete_body\\"}");
+        return;
+      }
+      JSONObject body = new JSONObject(new String(bodyChars));
+      String accessToken = body.optString("access_token", "");
+      if (accessToken.isEmpty() || !authorization.equals("Bearer " + accessToken)) {
+        writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"missing_session\\"}");
+        return;
+      }
+      JSONObject user = verifySupabaseUser(accessToken);
+      if (user == null) {
+        writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"invalid_session\\"}");
+        return;
+      }
+      JSONObject profile = fetchEmployeeProfile(accessToken, user.optString("id"));
+      if (profile == null || !"employee".equals(profile.optString("role")) || !profile.optBoolean("is_active", false)) {
+        writeResponse(out, 403, "Forbidden", "{\\"error\\":\\"active_employee_required\\"}");
+        return;
+      }
+      String deviceToken = UUID.randomUUID().toString() + UUID.randomUUID().toString();
+      JSONObject paired = new JSONObject();
+      paired.put("employee_id", profile.getString("id"));
+      paired.put("store_id", profile.getString("store_id"));
+      paired.put("device_token", deviceToken);
+      getSharedPreferences("mystore_owner_devices", MODE_PRIVATE).edit()
+        .putString(deviceToken, profile.getString("id") + "|" + profile.getString("store_id")).apply();
+      writeResponse(out, 200, "OK", paired.toString());
+    } catch (java.net.SocketTimeoutException e) {
+      android.util.Log.w("MyStoreLAN", "Client request timed out");
+    } catch (Exception e) {
+      android.util.Log.w("MyStoreLAN", "Client request failed", e);
+    }
+  }
+
+  private JSONObject verifySupabaseUser(String token) {
+    HttpURLConnection connection = null;
+    try {
+      connection = (HttpURLConnection)new URL(SUPABASE_URL + "/auth/v1/user").openConnection();
+      connection.setRequestMethod("GET");
+      connection.setConnectTimeout(5000); connection.setReadTimeout(5000);
+      connection.setRequestProperty("apikey", SUPABASE_ANON_KEY);
+      connection.setRequestProperty("Authorization", "Bearer " + token);
+      if (connection.getResponseCode() != 200) return null;
+      return new JSONObject(readHttpBody(connection));
+    } catch (Exception e) { android.util.Log.w("MyStoreLAN", "Supabase user verification failed", e); return null; }
+    finally { if (connection != null) connection.disconnect(); }
+  }
+
+  private JSONObject fetchEmployeeProfile(String token, String userId) {
+    HttpURLConnection connection = null;
+    try {
+      String query = SUPABASE_URL + "/rest/v1/profiles?id=eq." + URLEncoder.encode(userId, "UTF-8") + "&select=id,store_id,role,is_active";
+      connection = (HttpURLConnection)new URL(query).openConnection();
+      connection.setRequestMethod("GET");
+      connection.setConnectTimeout(5000); connection.setReadTimeout(5000);
+      connection.setRequestProperty("apikey", SUPABASE_ANON_KEY);
+      connection.setRequestProperty("Authorization", "Bearer " + token);
+      if (connection.getResponseCode() != 200) return null;
+      JSONArray rows = new JSONArray(readHttpBody(connection));
+      return rows.length() == 1 ? rows.getJSONObject(0) : null;
+    } catch (Exception e) { android.util.Log.w("MyStoreLAN", "Employee profile verification failed", e); return null; }
+    finally { if (connection != null) connection.disconnect(); }
+  }
+
+  private String readHttpBody(HttpURLConnection connection) throws IOException {
+    try (InputStream input = connection.getInputStream(); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+      byte[] buffer = new byte[4096]; int count;
+      while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+      return output.toString("UTF-8");
+    }
+  }
+son.JSONObject();
       json.put("service", "mystore-lan");
       json.put("status", running ? "ready" : "stopped");
       json.put("stage", "foundation");
