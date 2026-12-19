@@ -258,7 +258,7 @@ async function pairEmployeeWithOwner(session){
  const accessToken=session?.access_token||(await window.msSupabase.auth.getSession()).data?.session?.access_token;
  if(!accessToken)throw new Error('Sesi login karyawan tidak tersedia.');
  const paired=await bridge.pairEmployee({host:window.msOwnerLan.host,port:window.msOwnerLan.port,accessToken});
- if(!paired?.device_token||paired.employee_id!==window.msProfile.id||paired.store_id!==window.msProfile.store_id)throw new Error('Respons pairing Owner tidak valid.');
+ if(!paired?.device_token||paired.employee_id!==window.msProfile.id||paired.store_id!==window.msProfile.store_id||paired.branch_id!==window.msProfile.branch_id)throw new Error('Respons pairing Owner atau cabang tidak valid.');
  localStorage.setItem('ms_owner_device_pair',JSON.stringify({host:window.msOwnerLan.host,port:window.msOwnerLan.port,employee_id:paired.employee_id,store_id:paired.store_id,device_token:paired.device_token}));
  window.msOwnerLan.paired=true;
  return paired;
