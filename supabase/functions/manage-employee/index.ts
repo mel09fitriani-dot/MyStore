@@ -56,6 +56,13 @@ Deno.serve(async (req) => {
     if (String(body.password).length < 8) return json({ error: "Password minimal 8 karakter." }, 400);
     authUpdates.password = String(body.password);
   }
+  if (body.branch_id !== undefined) {
+    const branchId = String(body.branch_id || "");
+    const { data: branch, error: branchError } = await admin.from("branches")
+      .select("id").eq("id", branchId).eq("store_id", owner.store_id).eq("is_active", true).maybeSingle();
+    if (branchError || !branch) return json({ error: "Cabang tidak valid atau bukan milik toko Owner ini." }, 400);
+    updates.branch_id = branchId;
+  }
   if (body.is_active !== undefined) updates.is_active = Boolean(body.is_active);
 
   if (Object.keys(authUpdates).length) {
