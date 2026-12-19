@@ -13,7 +13,35 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "LocalStoreBridge")
 public class LocalStoreBridgePlugin extends Plugin {
   private NsdManager.DiscoveryListener activeDiscovery;
+  private NsdManager activeManager;
+  private Handler activeHandler;
+  private Runnable activeTimeout;
   private WifiManager.MulticastLock multicastLock;
+  private PluginCall activeCall;
+  private boolean discoveryFinished = true;
+
+  private synchronized void cleanupDiscovery(boolean rejectCall, String message) {
+    if (discoveryFinished) return;
+    discoveryFinished = true;
+    if (activeHandler != null && activeTimeout != null) activeHandler.removeCallbacks(activeTimeout);
+    try { if (activeManager != null && activeDiscovery != null) activeManager.stopServiceDiscovery(activeDiscovery); }
+    catch (Exception ignored) {}
+    try { if (multicastLock != null && multicastLock.isHeld()) multicastLock.release(); }
+    catch (Exception ignored) {}
+    multicastLock = null;
+    activeDiscovery = null;
+    activeManager = null;
+    activeHandler = null;
+    activeTimeout = null;
+    PluginCall pending = activeCall;
+    activeCall = null;
+    if (rejectCall && pending != null) pending.reject(message);
+  }
+
+  @Override protected void handleOnDestroy() {
+    cleanupDiscovery(true, "Penemuan Owner dihentikan karena aplikasi ditutup.");
+    super.handleOnDestroy();
+  }
   @PluginMethod public void startOwnerService(PluginCall call) {
     Intent intent = new Intent(getContext(), LocalStoreForegroundService.class);
     intent.setAction(LocalStoreForegroundService.ACTION_START);
@@ -28,8 +56,15 @@ public class LocalStoreBridgePlugin extends Plugin {
   @PluginMethod public void discoverOwner(PluginCall call) {
     NsdManager manager = (NsdManager)getContext().getSystemService(getContext().NSD_SERVICE);
     if (manager == null) { call.reject("Layanan penemuan Wi-Fi tidak tersedia."); return; }
+    cleanupDiscovery(true, "Penemuan sebelumnya digantikan pencarian baru.");
     final Handler handler = new Handler(Looper.getMainLooper());
     final boolean[] finished = {false};
+    synchronized (this) {
+      discoveryFinished = false;
+      activeManager = manager;
+      activeHandler = handler;
+      activeCall = call;
+    }
     WifiManager wifi = (WifiManager)getContext().getApplicationContext().getSystemService(getContext().WIFI_SERVICE);
     try {
       if (wifi != null) {
@@ -38,17 +73,22 @@ public class LocalStoreBridgePlugin extends Plugin {
         multicastLock.acquire();
       }
     } catch (Exception e) { android.util.Log.w("MyStoreLAN", "Multicast lock unavailable", e); }
+    final WifiManager.MulticastLock requestLock = multicastLock;
     final Runnable releaseMulticast = () -> {
-      try { if (multicastLock != null && multicastLock.isHeld()) multicastLock.release(); }
+      try { if (requestLock != null && requestLock.isHeld()) requestLock.release(); }
       catch (Exception ignored) {}
-      multicastLock = null;
+      synchronized (this) { if (multicastLock == requestLock) multicastLock = null; }
     };
     final NsdManager.DiscoveryListener[] holder = new NsdManager.DiscoveryListener[1];
     Runnable timeout = () -> {
       if (finished[0]) return;
       finished[0] = true;
-      try { manager.stopServiceDiscovery(holder[0]); } catch (Exception ignored) {}
       releaseMulticast.run();
+      synchronized (this) {
+        discoveryFinished = true;
+        activeDiscovery = null; activeManager = null; activeHandler = null; activeTimeout = null; activeCall = null;
+      }
+      try { manager.stopServiceDiscovery(holder[0]); } catch (Exception ignored) {}
       call.reject("HP Owner belum ditemukan di Wi-Fi toko.");
     };
     holder[0] = new NsdManager.DiscoveryListener() {
@@ -62,6 +102,10 @@ public class LocalStoreBridgePlugin extends Plugin {
             finished[0] = true;
             handler.removeCallbacks(timeout);
             releaseMulticast.run();
+            synchronized (this) {
+              discoveryFinished = true;
+              activeDiscovery = null; activeManager = null; activeHandler = null; activeTimeout = null; activeCall = null;
+            }
             try { manager.stopServiceDiscovery(holder[0]); } catch (Exception ignored) {}
             JSObject result = new JSObject();
             result.put("host", info.getHost().getHostAddress());
@@ -74,15 +118,29 @@ public class LocalStoreBridgePlugin extends Plugin {
       @Override public void onServiceLost(NsdServiceInfo service) {}
       @Override public void onDiscoveryStopped(String type) {}
       @Override public void onStartDiscoveryFailed(String type, int error) {
-        if (!finished[0]) { finished[0] = true; handler.removeCallbacks(timeout); releaseMulticast.run(); call.reject("Gagal mencari HP Owner di Wi-Fi. Kode: " + error); }
+        if (!finished[0]) {
+          finished[0] = true; handler.removeCallbacks(timeout); releaseMulticast.run();
+          synchronized (this) {
+            discoveryFinished = true;
+            activeDiscovery = null; activeManager = null; activeHandler = null; activeTimeout = null; activeCall = null;
+          }
+          call.reject("Gagal mencari HP Owner di Wi-Fi. Kode: " + error);
+        }
       }
       @Override public void onStopDiscoveryFailed(String type, int error) {}
     };
-    activeDiscovery = holder[0];
+    synchronized (this) { activeDiscovery = holder[0]; activeTimeout = timeout; }
     try {
       manager.discoverServices("_mystore._tcp.", NsdManager.PROTOCOL_DNS_SD, holder[0]);
       handler.postDelayed(timeout, 12000);
-    } catch (Exception e) { handler.removeCallbacks(timeout); finished[0] = true; releaseMulticast.run(); call.reject("Penemuan Owner gagal: " + e.getMessage(), e); }
+    } catch (Exception e) {
+      handler.removeCallbacks(timeout); finished[0] = true; releaseMulticast.run();
+      synchronized (this) {
+        discoveryFinished = true;
+        activeDiscovery = null; activeManager = null; activeHandler = null; activeTimeout = null; activeCall = null;
+      }
+      call.reject("Penemuan Owner gagal: " + e.getMessage(), e);
+    }
   }
 
   @PluginMethod public void stopOwnerService(PluginCall call) {
