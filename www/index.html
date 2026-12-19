@@ -36,7 +36,7 @@ async function initLocalDatabase(){
 }
 function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});scheduleStoreCloudSync();return localDbWriteQueue}
 let msCloudSyncTimer=null,msCloudLoading=false;
-async async function loadStoreDataFromCloud(){
+async function loadStoreDataFromCloud(){
  if(!window.msSupabase||!window.msProfile)return;
  const {data,error}=await window.msSupabase.from('store_data').select('dataset,payload').eq('store_id',window.msProfile.store_id);
  if(error)throw error;
@@ -64,6 +64,7 @@ function scheduleStoreCloudSync(){
 }
 window.msLocalDbReady=false;
 window.msLocalDbPromise=new Promise(resolve=>{window.msResolveLocalDb=resolve});
+initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLocalDb()});
 function head(title,action=''){return '<div class="pagehead"><h2>'+title+'</h2>'+action+'</div>'}
 function field(label,id,placeholder='',type='text',value=''){return '<label>'+label+'</label><input id="'+id+'" type="'+type+'" placeholder="'+placeholder+'" value="'+esc(value)+'">'}
 let msScannerStream=null,msScannerFrame=null;
