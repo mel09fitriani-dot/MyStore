@@ -81,6 +81,7 @@ jobs:
                       android:exported="false"
                       android:foregroundServiceType="connectedDevice" />
           '''
+          s = s.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
           s = s.replace("</application>", service + "\n    </application>", 1)
           manifest.write_text(s)
           PY
