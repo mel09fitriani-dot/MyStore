@@ -225,6 +225,48 @@ public class LocalStoreBridgePlugin extends Plugin {
     }, "MyStore-employee-pairing").start();
   }
 
+  @PluginMethod public void submitOwnerTransaction(PluginCall call) {
+    String host = call.getString("host", "");
+    int port = call.getInt("port", 18765);
+    String deviceToken = call.getString("deviceToken", "");
+    JSObject transaction = call.getObject("transaction");
+    if (host.isEmpty() || deviceToken.isEmpty() || transaction == null) {
+      call.reject("Data transaksi atau koneksi Owner tidak lengkap.");
+      return;
+    }
+    new Thread(() -> {
+      java.net.HttpURLConnection connection = null;
+      try {
+        java.net.URL url = new java.net.URL("http://" + host + ":" + port + "/transactions");
+        connection = (java.net.HttpURLConnection)url.openConnection();
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(5000);
+        connection.setReadTimeout(10000);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        connection.setRequestProperty("Authorization", "Bearer " + deviceToken);
+        byte[] body = transaction.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        if (body.length > 65536) throw new java.io.IOException("Ukuran transaksi terlalu besar.");
+        connection.setFixedLengthStreamingMode(body.length);
+        try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
+        int status = connection.getResponseCode();
+        java.io.InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        if (stream != null) try (java.io.InputStream input = stream) {
+          byte[] buffer = new byte[2048]; int count;
+          while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        }
+        String response = output.toString("UTF-8");
+        if (status != 200) throw new java.io.IOException("HTTP " + status + ": " + response);
+        call.resolve(new JSObject(response));
+      } catch (Exception e) {
+        call.reject("Transaksi belum diterima Owner: " + e.getMessage(), e);
+      } finally {
+        if (connection != null) connection.disconnect();
+      }
+    }, "MyStore-owner-transaction").start();
+  }
+
   @PluginMethod public void stopOwnerService(PluginCall call) {
     Intent intent = new Intent(getContext(), LocalStoreForegroundService.class);
     intent.setAction(LocalStoreForegroundService.ACTION_STOP);
