@@ -175,6 +175,7 @@ public class LocalStoreForegroundService extends Service {
         JSONObject paired = new JSONObject();
         paired.put("employee_id", profile.getString("id"));
         paired.put("store_id", profile.getString("store_id"));
+        paired.put("branch_id", profile.getString("branch_id"));
         paired.put("device_token", deviceToken);
         devices.edit().putString(deviceToken, identity).apply();
         writeResponse(out, 200, "OK", paired.toString()); return;
