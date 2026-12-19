@@ -150,6 +150,7 @@ async function retryOwnerDiscovery(){
   window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:discovered.host,port:discovered.port});
   const session=(await window.msSupabase.auth.getSession()).data?.session;
   await pairEmployeeWithOwner(session);
+  if(window.syncPendingSales)await window.syncPendingSales();
   if(el)el.textContent='Owner siap · perangkat karyawan terhubung: '+window.msOwnerLan.host;
  }catch(e){window.msOwnerLan=null;if(el)el.textContent='Belum terhubung · '+e.message}
 }
@@ -274,6 +275,8 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);console.info('MyStore Owner LAN paired:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
   try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data:',e);alert('Data cloud belum dapat dimuat: '+e.message)}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
+  if(window.msOwnerRetryTimer)clearInterval(window.msOwnerRetryTimer);
+  if(data.role==='employee')window.msOwnerRetryTimer=setInterval(()=>{if(navigator.onLine&&sales.some(x=>x.cashierId===window.msUser?.id&&x.cloudStatus==='pending'))retryOwnerDiscovery()},20000);
   gate.style.display='none';document.body.classList.remove('auth-pending');
   document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN') +(data.role==='employee'&&data.employee_code?' · '+data.employee_code:'') +(data.role==='employee'?(window.msOwnerLan?' · Owner LAN '+esc(window.msOwnerLan.host):' · Owner LAN belum terhubung'):'')+(data.role==='employee'?' <button class="small secondary" style="padding:4px 8px" onclick="retryOwnerDiscovery()">Cari Owner</button>':'')+' <span id="localDbStatus" class="muted">'+(window.msLocalDbReady?'Database lokal aktif':'Mode kompatibilitas lokal')+'</span>　'+(data.role==='owner'?'<button class="small secondary" style="padding:4px 8px" onclick="showEmployeeCreate()">＋ Karyawan</button> ':'')+'<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
   document.querySelectorAll('#tabs button').forEach(b=>{const employeeAllowed=['products','pos','stock'].includes(b.dataset.page);b.style.display=data.role==='employee'&&!employeeAllowed?'none':(b.dataset.page==='employees'&&data.role!=='owner'?'none':'')});
