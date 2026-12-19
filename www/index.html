@@ -35,8 +35,10 @@ async function startBarcodeScan(targetId){if(!navigator.mediaDevices?.getUserMed
 async function readProductCodeText(){
  let video=document.getElementById('msScanVideo'),status=document.getElementById('msScanStatus'),btn=document.getElementById('msReadTextBtn');
  if(!video||video.readyState<2)return alert('Kamera belum siap.');
- btn.disabled=true;status.textContent='Membaca kode...';
+ btn.disabled=true;status.textContent='Mencoba membaca barcode/QR...';
  try{
+  if('BarcodeDetector' in window){try{let detector=new BarcodeDetector({formats:['qr_code','code_128','code_39','ean_13','ean_8','upc_a','upc_e','codabar','itf']});let found=await detector.detect(video);if(found&&found.length){let code=String(found[0].rawValue||'').trim().toUpperCase();if(code){let manual=document.getElementById('msManualCode');if(manual)manual.value=code;let target=document.getElementById(window.msOcrTargetId);if(target){target.value=code;target.dispatchEvent(new Event('input',{bubbles:true}));}status.textContent='Barcode terbaca: '+code;return;}}}catch(detErr){console.warn('BarcodeDetector:',detErr)}}
+  status.textContent='Barcode tidak terdeteksi. Mencoba OCR tulisan...';
   let vw=video.videoWidth,vh=video.videoHeight,box=video.getBoundingClientRect();
   if(!vw||!vh||!box.width||!box.height)throw new Error('Kamera belum fokus.');
   let guide=video.parentElement.querySelector('div[style*="position:absolute"]');
