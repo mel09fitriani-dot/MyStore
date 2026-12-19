@@ -42,6 +42,46 @@ jobs:
       - run: npm install
       - run: npx cap add android
       - run: npx cap sync android
+      - name: Install MyStore LAN foreground service
+        run: |
+          mkdir -p android/app/src/main/java/id/mystore/retail
+          cp native/android/LocalStoreForegroundService.java android/app/src/main/java/id/mystore/retail/
+          cp native/android/LocalStoreBridgePlugin.java android/app/src/main/java/id/mystore/retail/
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/java/id/mystore/retail/MainActivity.java")
+          p.write_text("""package id.mystore.retail;
+
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              registerPlugin(LocalStoreBridgePlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          """)
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          s = manifest.read_text()
+          permissions = '''
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+          '''
+          s = s.replace("<application", permissions + "\\n    <application", 1)
+          service = '''
+                  <service
+                      android:name=".LocalStoreForegroundService"
+                      android:enabled="true"
+                      android:exported="false"
+                      android:foregroundServiceType="dataSync" />
+          '''
+          s = s.replace("</application>", service + "\\n    </application>", 1)
+          manifest.write_text(s)
+          PY
       - name: Add camera permission for barcode scanning
         run: sed -i '/<application/i\\    <uses-permission android:name="android.permission.CAMERA" />' android/app/src/main/AndroidManifest.xml
       - name: Build debug APK
