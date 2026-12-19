@@ -323,4 +323,40 @@ public class LocalStoreBridgePlugin extends Plugin {
     getContext().startService(intent);
     call.resolve();
   }
+
+  @PluginMethod public void saveExportFile(PluginCall call) {
+    String filename=call.getString("filename","");
+    String mimeType=call.getString("mimeType","application/octet-stream");
+    String encoded=call.getString("base64","");
+    if(filename.isEmpty()||encoded.isEmpty()){call.reject("File ekspor kosong atau nama file tidak valid.");return;}
+    try {
+      byte[] bytes=android.util.Base64.decode(encoded,android.util.Base64.DEFAULT);
+      android.net.Uri uri;
+      if(Build.VERSION.SDK_INT>=Build.VERSION_CODES.Q){
+        android.content.ContentValues values=new android.content.ContentValues();
+        values.put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME,filename);
+        values.put(android.provider.MediaStore.MediaColumns.MIME_TYPE,mimeType);
+        values.put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH,android.os.Environment.DIRECTORY_DOWNLOADS+"/MyStore");
+        values.put(android.provider.MediaStore.MediaColumns.IS_PENDING,1);
+        uri=getContext().getContentResolver().insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);
+        if(uri==null)throw new java.io.IOException("Tidak dapat membuat file di folder Download.");
+        try(java.io.OutputStream output=getContext().getContentResolver().openOutputStream(uri)){
+          if(output==null)throw new java.io.IOException("Tidak dapat menulis file.");
+          output.write(bytes);output.flush();
+        }
+        android.content.ContentValues done=new android.content.ContentValues();
+        done.put(android.provider.MediaStore.MediaColumns.IS_PENDING,0);
+        getContext().getContentResolver().update(uri,done,null,null);
+      } else {
+        java.io.File dir=getContext().getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS);
+        if(dir==null)throw new java.io.IOException("Folder Download tidak tersedia.");
+        if(!dir.exists()&&!dir.mkdirs())throw new java.io.IOException("Gagal membuat folder Download.");
+        java.io.File file=new java.io.File(dir,filename);
+        try(java.io.FileOutputStream output=new java.io.FileOutputStream(file)){output.write(bytes);output.flush();}
+        uri=android.net.Uri.fromFile(file);
+      }
+      JSObject result=new JSObject();result.put("saved",true);result.put("uri",uri.toString());result.put("filename",filename);
+      call.resolve(result);
+    } catch(Exception e){call.reject("Gagal menyimpan file: "+e.getMessage(),e);}
+  }
 }
