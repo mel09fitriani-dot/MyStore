@@ -47,8 +47,10 @@ Deno.serve(async (req) => {
     if (/^62/.test(phone)) phone = "+" + phone;
     if (!/^\+62[0-9]{8,13}$/.test(phone)) return json({ error: "Nomor HP Indonesia tidak valid." }, 400);
     updates.phone = phone;
-    authUpdates.phone = phone;
-    authUpdates.phone_confirm = true;
+    // Migrate existing phone-only accounts to internal email-password login.
+    authUpdates.email = "employee." + phone.replace(/\\D/g, "") + "@login.mystore.app";
+    authUpdates.email_confirm = true;
+    authUpdates.user_metadata = { phone };
   }
   if (body.password !== undefined && String(body.password).length > 0) {
     if (String(body.password).length < 8) return json({ error: "Password minimal 8 karakter." }, 400);
