@@ -316,6 +316,8 @@ function saleSyncLabel(s){
 }
 async function checkout(){
  if(!cart.length)return alert('Keranjang kosong');
+ const unconfirmed=cart.filter(x=>!x.discountConfirmed);
+ if(unconfirmed.length){alert('Tekan OK · Hitung Harga Final untuk setiap produk terlebih dahulu: '+unconfirmed.map(x=>x.name).join(', '));return}
  if(!window.msUser||!window.msProfile)return alert('Silakan login kembali sebelum transaksi.');
  const subtotal=cartSubtotal(),discount=cartDiscountTotal();
  for(const item of cart){
