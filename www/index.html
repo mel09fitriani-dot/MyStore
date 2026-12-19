@@ -22,7 +22,35 @@ async function initLocalDatabase(){
  }catch(e){localDbState='Mode kompatibilitas lokal · IndexedDB tidak tersedia';window.msLocalDbReady=false;console.error('MyStore local database:',e)}
  const status=document.getElementById('localDbStatus');if(status)status.textContent=localDbState;
 }
-function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});return localDbWriteQueue}
+function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});scheduleStoreCloudSync();return localDbWriteQueue}
+let msCloudSyncTimer=null,msCloudLoading=false;
+async function loadStoreDataFromCloud(){
+ if(!window.msSupabase||!window.msProfile)return;
+ const {data,error}=await window.msSupabase.from('store_data').select('dataset,payload').eq('store_id',window.msProfile.store_id);
+ if(error)throw error;
+ msCloudLoading=true;
+ for(const row of data||[]){if(!Array.isArray(row.payload))continue;
+  if(row.dataset==='products')products=row.payload;
+  if(row.dataset==='customers')customers=row.payload;
+  if(row.dataset==='expenses')expenses=row.payload;
+  if(row.dataset==='moves')moves=row.payload;
+ }
+ msCloudLoading=false;
+ await save();
+}
+async function syncStoreDataToCloud(){
+ if(msCloudLoading||!window.msSupabase||!window.msProfile||window.msProfile.role!=='owner')return;
+ const datasets={products,customers,expenses,moves};
+ const rows=Object.entries(datasets).map(([dataset,payload])=>({store_id:window.msProfile.store_id,dataset,payload,updated_by:window.msUser.id,updated_at:new Date().toISOString()}));
+ const {error}=await window.msSupabase.from('store_data').upsert(rows,{onConflict:'store_id,dataset'});
+ if(error){console.error('MyStore cloud data sync:',error);return false}
+ return true;
+}
+window.msSyncStoreData=syncStoreDataToCloud;
+function scheduleStoreCloudSync(){
+ if(msCloudLoading||!window.msProfile||window.msProfile.role!=='owner')return;
+ clearTimeout(msCloudSyncTimer);msCloudSyncTimer=setTimeout(()=>syncStoreDataToCloud(),900);
+}
 window.msLocalDbReady=false;
 window.msLocalDbPromise=new Promise(resolve=>{window.msResolveLocalDb=resolve});
 function head(title,action=''){return '<div class="pagehead"><h2>'+title+'</h2>'+action+'</div>'}
@@ -208,6 +236,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   }
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil Owner belum aktif. Pastikan backend MyStore sudah terpasang dan akun ini adalah akun pertama. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
+  if(data.role==='owner'){try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data:',e);alert('Data cloud belum dapat dimuat: '+e.message)}}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
   document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN')+(data.role==='employee'&&data.employee_code?' · '+data.employee_code:'')+' <span id="localDbStatus" class="muted">'+(window.msLocalDbReady?'Database lokal aktif':'Mode kompatibilitas lokal')+'</span>　'+(data.role==='owner'?'<button class="small secondary" style="padding:4px 8px" onclick="showEmployeeCreate()">＋ Karyawan</button> ':'')+'<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
