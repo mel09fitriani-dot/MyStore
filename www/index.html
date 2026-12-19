@@ -62,7 +62,7 @@ async function publishOwnerCatalog(){
  if(window.msProfile?.role!=='owner'||!window.msProfile.store_id)return false;
  const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
  if(!bridge?.saveOwnerCatalog)return false;
- const clean=products.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));
+ const clean=products.map(p=>({...p,image:p.image||''}));
  try{await bridge.saveOwnerCatalog({storeId:window.msProfile.store_id,products:clean});return true}
  catch(e){console.error('MyStore LAN catalog publish:',e);return false}
 }
