@@ -279,20 +279,22 @@ public class LocalStoreBridgePlugin extends Plugin {
 
   @PluginMethod public void saveOwnerCatalog(PluginCall call) {
     String storeId=call.getString("storeId","");
+    String branchId=call.getString("branchId","");
     JSArray products=call.getArray("products");
-    if(storeId.isEmpty()||products==null){call.reject("Katalog Owner tidak lengkap.");return;}
+    if(storeId.isEmpty()||branchId.isEmpty()||products==null){call.reject("Katalog Owner atau cabang tidak lengkap.");return;}
     try {
       org.json.JSONArray rows=new org.json.JSONArray(products.toString());
-      LocalStoreForegroundService.OwnerLedger.saveCatalog(getContext(),storeId,rows);
+      LocalStoreForegroundService.OwnerLedger.saveCatalog(getContext(),storeId,branchId,rows);
       JSObject result=new JSObject();result.put("saved",rows.length());call.resolve(result);
     } catch(Exception e){call.reject("Gagal menyimpan katalog lokal Owner: "+e.getMessage(),e);}
   }
 
   @PluginMethod public void getOwnerTransactions(PluginCall call) {
     String storeId=call.getString("storeId","");
-    if(storeId.isEmpty()){call.reject("Store ID tidak tersedia.");return;}
+    String branchId=call.getString("branchId","");
+    if(storeId.isEmpty()||branchId.isEmpty()){call.reject("Store ID atau Branch ID tidak tersedia.");return;}
     try {
-      org.json.JSONArray rows=LocalStoreForegroundService.OwnerLedger.readTransactions(getContext(),storeId);
+      org.json.JSONArray rows=LocalStoreForegroundService.OwnerLedger.readTransactions(getContext(),storeId,branchId);
       JSObject result=new JSObject();result.put("transactions",new JSArray(rows.toString()));call.resolve(result);
     } catch(Exception e){call.reject("Gagal membaca transaksi LAN: "+e.getMessage(),e);}
   }
