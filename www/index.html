@@ -154,8 +154,13 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
  async function enter(session){
   if(!session){window.msUser=null;window.msProfile=null;showGate('');return}
   await window.msLocalDbPromise;
-  const {data,error}=await client.from('profiles').select('id,store_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).single();
-  if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil belum terdaftar atau akun dinonaktifkan. Hubungi Owner.');return}
+  let {data,error}=await client.from('profiles').select('id,store_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).maybeSingle();
+  if(!data && !error){
+   const boot=await client.functions.invoke('bootstrap-owner',{body:{}});
+   if(!boot.error){const retry=await client.from('profiles').select('id,store_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).maybeSingle();data=retry.data;error=retry.error}
+   else error=boot.error;
+  }
+  if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil Owner belum aktif. Pastikan backend MyStore sudah terpasang dan akun ini adalah akun pertama. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
