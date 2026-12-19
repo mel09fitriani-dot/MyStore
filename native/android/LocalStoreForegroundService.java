@@ -107,21 +107,52 @@ public class LocalStoreForegroundService extends Service {
     try (Socket s = socket;
          BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
          OutputStream out = s.getOutputStream()) {
-      String first = in.readLine();
+      s.setSoTimeout(5000);
+      String requestLine = in.readLine();
+      if (requestLine == null || requestLine.length() > 2048) {
+        writeResponse(out, 400, "Bad Request", "{\"error\":\"invalid_request\"}");
+        return;
+      }
+      String[] parts = requestLine.split(" ");
+      String method = parts.length > 0 ? parts[0] : "";
+      String path = parts.length > 1 ? parts[1] : "";
+      int headerBytes = 0;
       String line;
-      while ((line = in.readLine()) != null && !line.isEmpty()) {}
+      while ((line = in.readLine()) != null && !line.isEmpty()) {
+        headerBytes += line.length();
+        if (headerBytes > 16384) {
+          writeResponse(out, 431, "Request Header Fields Too Large", "{\"error\":\"headers_too_large\"}");
+          return;
+        }
+      }
+      if (!"GET".equals(method) || !"/health".equals(path)) {
+        writeResponse(out, 404, "Not Found", "{\"error\":\"not_found\"}");
+        return;
+      }
       org.json.JSONObject json = new org.json.JSONObject();
       json.put("service", "mystore-lan");
-      json.put("status", "ready");
+      json.put("status", running ? "ready" : "stopped");
       json.put("stage", "foundation");
-      byte[] bytes = json.toString().getBytes(StandardCharsets.UTF_8);
-      String crlf = "" + (char)13 + (char)10;
-      String response = "HTTP/1.1 200 OK" + crlf
-        + "Content-Type: application/json; charset=utf-8" + crlf
-        + "Content-Length: " + bytes.length + crlf
-        + "Connection: close" + crlf + crlf;
-      out.write(response.getBytes(StandardCharsets.UTF_8)); out.write(bytes); out.flush();
-    } catch (Exception e) { android.util.Log.w("MyStoreLAN", "Client request failed", e); }
+      json.put("port", PORT);
+      writeResponse(out, 200, "OK", json.toString());
+    } catch (java.net.SocketTimeoutException e) {
+      android.util.Log.w("MyStoreLAN", "Client request timed out");
+    } catch (Exception e) {
+      android.util.Log.w("MyStoreLAN", "Client request failed", e);
+    }
+  }
+
+  private void writeResponse(OutputStream out, int code, String reason, String body) throws IOException {
+    byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+    String crlf = "" + (char)13 + (char)10;
+    String response = "HTTP/1.1 " + code + " " + reason + crlf
+      + "Content-Type: application/json; charset=utf-8" + crlf
+      + "Content-Length: " + bytes.length + crlf
+      + "Cache-Control: no-store" + crlf
+      + "Connection: close" + crlf + crlf;
+    out.write(response.getBytes(StandardCharsets.UTF_8));
+    out.write(bytes);
+    out.flush();
   }
 
   private synchronized void stopServer() {
