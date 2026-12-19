@@ -76,9 +76,16 @@ public class LocalStoreForegroundService extends Service {
       String first = in.readLine();
       String line;
       while ((line = in.readLine()) != null && !line.isEmpty()) {}
-      String body = "{\"service\":\"mystore-lan\",\"status\":\"ready\",\"stage\":\"foundation\"}";
-      byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
-      String response = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + bytes.length + "\r\nConnection: close\r\n\r\n";
+      org.json.JSONObject json = new org.json.JSONObject();
+      json.put("service", "mystore-lan");
+      json.put("status", "ready");
+      json.put("stage", "foundation");
+      byte[] bytes = json.toString().getBytes(StandardCharsets.UTF_8);
+      String crlf = "" + (char)13 + (char)10;
+      String response = "HTTP/1.1 200 OK" + crlf
+        + "Content-Type: application/json; charset=utf-8" + crlf
+        + "Content-Length: " + bytes.length + crlf
+        + "Connection: close" + crlf + crlf;
       out.write(response.getBytes(StandardCharsets.UTF_8)); out.write(bytes); out.flush();
     } catch (Exception e) { android.util.Log.w("MyStoreLAN", "Client request failed", e); }
   }
