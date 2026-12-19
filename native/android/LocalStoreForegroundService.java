@@ -131,10 +131,10 @@ public class LocalStoreForegroundService extends Service {
         if (registered == null || deviceToken.length() < 32) {
           writeResponse(out, 401, "Unauthorized", "{\"error\":\"invalid_device_token\"}"); return;
         }
-        String[] identity = registered.split("\\|", 2);
-        if (identity.length != 2) { writeResponse(out, 401, "Unauthorized", "{\"error\":\"invalid_device_token\"}"); return; }
-        JSONArray catalog = OwnerLedger.readCatalog(this, identity[1]);
-        JSONObject result = new JSONObject(); result.put("store_id", identity[1]); result.put("products", catalog);
+        String[] identity = registered.split("\\|", 3);
+        if (identity.length != 3) { writeResponse(out, 401, "Unauthorized", "{\"error\":\"invalid_device_token\"}"); return; }
+        JSONArray catalog = OwnerLedger.readCatalog(this, identity[1], identity[2]);
+        JSONObject result = new JSONObject(); result.put("store_id", identity[1]); result.put("branch_id", identity[2]); result.put("products", catalog);
         writeResponse(out, 200, "OK", result.toString()); return;
       }
       if (!"POST".equals(method) || (!"/pair".equals(path) && !"/transactions".equals(path))) {
@@ -165,7 +165,7 @@ public class LocalStoreForegroundService extends Service {
         if (profile == null || !"employee".equals(profile.optString("role")) || !profile.optBoolean("is_active", false)) {
           writeResponse(out, 403, "Forbidden", "{\"error\":\"active_employee_required\"}"); return;
         }
-        String identity = profile.getString("id") + "|" + profile.getString("store_id");
+        String identity = profile.getString("id") + "|" + profile.getString("store_id") + "|" + profile.getString("branch_id");
         android.content.SharedPreferences devices = getSharedPreferences("mystore_owner_devices", MODE_PRIVATE);
         String deviceToken = null;
         for (java.util.Map.Entry<String, ?> entry : devices.getAll().entrySet()) {
@@ -185,12 +185,13 @@ public class LocalStoreForegroundService extends Service {
       if (registered == null || deviceToken.length() < 32) {
         writeResponse(out, 401, "Unauthorized", "{\"error\":\"invalid_device_token\"}"); return;
       }
-      String[] identity = registered.split("\\|", 2);
+      String[] identity = registered.split("\\|", 3);
       JSONArray items = body.optJSONArray("items");
       String invoice = body.optString("invoice", "");
-      if (identity.length != 2 || invoice.isEmpty() ||
+      if (identity.length != 3 || invoice.isEmpty() ||
           !identity[0].equals(body.optString("cashierId")) ||
           !identity[1].equals(body.optString("store_id")) ||
+          !identity[2].equals(body.optString("branch_id")) ||
           items == null || items.length() == 0) {
         writeResponse(out, 400, "Bad Request", "{\"error\":\"invalid_transaction\"}"); return;
       }
@@ -201,7 +202,7 @@ public class LocalStoreForegroundService extends Service {
         }
       }
       ContentValues values = new ContentValues();
-      values.put("invoice", invoice); values.put("employee_id", identity[0]); values.put("store_id", identity[1]);
+      values.put("invoice", invoice); values.put("employee_id", identity[0]); values.put("store_id", identity[1]); values.put("branch_id", identity[2]);
       values.put("payload", body.toString()); values.put("received_at", System.currentTimeMillis());
       long rowId = new OwnerLedger(this).getWritableDatabase()
         .insertWithOnConflict("transactions", null, values, SQLiteDatabase.CONFLICT_IGNORE);
@@ -231,7 +232,7 @@ public class LocalStoreForegroundService extends Service {
   private JSONObject fetchProfile(String token, String userId) {
     HttpURLConnection connection = null;
     try {
-      String query = SUPABASE_URL + "/rest/v1/profiles?id=eq." + URLEncoder.encode(userId, "UTF-8") + "&select=id,store_id,role,is_active";
+      String query = SUPABASE_URL + "/rest/v1/profiles?id=eq." + URLEncoder.encode(userId, "UTF-8") + "&select=id,store_id,branch_id,role,is_active";
       connection = (HttpURLConnection)new URL(query).openConnection();
       connection.setRequestMethod("GET"); connection.setConnectTimeout(5000); connection.setReadTimeout(5000);
       connection.setRequestProperty("apikey", SUPABASE_ANON_KEY);
@@ -252,38 +253,45 @@ public class LocalStoreForegroundService extends Service {
   }
 
   static class OwnerLedger extends SQLiteOpenHelper {
-    OwnerLedger(android.content.Context context) { super(context, "mystore_owner_ledger.db", null, 2); }
+    OwnerLedger(android.content.Context context) { super(context, "mystore_owner_ledger.db", null, 3); }
     @Override public void onCreate(SQLiteDatabase db) {
-      db.execSQL("CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, received_at INTEGER NOT NULL)");
-      db.execSQL("CREATE INDEX transactions_store_received ON transactions(store_id, received_at)");
-      db.execSQL("CREATE TABLE products (id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(store_id,id))");
+      db.execSQL("CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL, store_id TEXT NOT NULL, branch_id TEXT NOT NULL, payload TEXT NOT NULL, received_at INTEGER NOT NULL)");
+      db.execSQL("CREATE INDEX transactions_store_received ON transactions(store_id, branch_id, received_at)");
+      db.execSQL("CREATE TABLE products (id TEXT NOT NULL, store_id TEXT NOT NULL, branch_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(store_id,branch_id,id))");
     }
     @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-      if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS products (id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(store_id,id))");
+      if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS products (id TEXT NOT NULL, store_id TEXT NOT NULL, branch_id TEXT NOT NULL DEFAULT '', payload TEXT NOT NULL, PRIMARY KEY(store_id,branch_id,id))");
+      if (oldVersion < 3) {
+        db.execSQL("ALTER TABLE transactions ADD COLUMN branch_id TEXT NOT NULL DEFAULT ''");
+        db.execSQL("ALTER TABLE products RENAME TO products_legacy");
+        db.execSQL("CREATE TABLE products (id TEXT NOT NULL, store_id TEXT NOT NULL, branch_id TEXT NOT NULL DEFAULT '', payload TEXT NOT NULL, PRIMARY KEY(store_id,branch_id,id))");
+        db.execSQL("INSERT INTO products(id,store_id,branch_id,payload) SELECT id,store_id,'',payload FROM products_legacy");
+        db.execSQL("DROP TABLE products_legacy");
+      }
     }
-    static void saveCatalog(android.content.Context context, String storeId, JSONArray products) {
+    static void saveCatalog(android.content.Context context, String storeId, String branchId, JSONArray products) {
       SQLiteDatabase db = new OwnerLedger(context).getWritableDatabase();
       db.beginTransaction();
       try {
-        db.delete("products", "store_id=?", new String[]{storeId});
+        db.delete("products", "store_id=? AND branch_id=?", new String[]{storeId,branchId});
         for (int i=0;i<products.length();i++) {
           JSONObject product=products.optJSONObject(i); if(product==null) continue;
-          ContentValues values=new ContentValues(); values.put("id",product.optString("id")); values.put("store_id",storeId); values.put("payload",product.toString());
+          ContentValues values=new ContentValues(); values.put("id",product.optString("id")); values.put("store_id",storeId); values.put("branch_id",branchId); values.put("payload",product.toString());
           db.insertWithOnConflict("products",null,values,SQLiteDatabase.CONFLICT_REPLACE);
         }
         db.setTransactionSuccessful();
       } finally { db.endTransaction(); }
     }
-    static JSONArray readCatalog(android.content.Context context, String storeId) {
+    static JSONArray readCatalog(android.content.Context context, String storeId, String branchId) {
       JSONArray result=new JSONArray();
-      try (android.database.Cursor cursor=new OwnerLedger(context).getReadableDatabase().query("products",new String[]{"payload"},"store_id=?",new String[]{storeId},null,null,"id")) {
+      try (android.database.Cursor cursor=new OwnerLedger(context).getReadableDatabase().query("products",new String[]{"payload"},"store_id=? AND branch_id=?",new String[]{storeId,branchId},null,null,"id")) {
         while(cursor.moveToNext()) result.put(new JSONObject(cursor.getString(0)));
       } catch(Exception e) { android.util.Log.e("MyStoreLAN","Read catalog failed",e); }
       return result;
     }
-    static JSONArray readTransactions(android.content.Context context, String storeId) {
+    static JSONArray readTransactions(android.content.Context context, String storeId, String branchId) {
       JSONArray result=new JSONArray();
-      try (android.database.Cursor cursor=new OwnerLedger(context).getReadableDatabase().query("transactions",new String[]{"payload","received_at"},"store_id=?",new String[]{storeId},null,null,"received_at ASC")) {
+      try (android.database.Cursor cursor=new OwnerLedger(context).getReadableDatabase().query("transactions",new String[]{"payload","received_at"},"store_id=? AND branch_id=?",new String[]{storeId,branchId},null,null,"received_at ASC")) {
         while(cursor.moveToNext()) { JSONObject row=new JSONObject(); row.put("payload",new JSONObject(cursor.getString(0))); row.put("received_at",cursor.getLong(1)); result.put(row); }
       } catch(Exception e) { android.util.Log.e("MyStoreLAN","Read transactions failed",e); }
       return result;
