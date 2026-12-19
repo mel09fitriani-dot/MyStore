@@ -235,6 +235,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   }
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil Owner belum aktif. Pastikan backend MyStore sudah terpasang dan akun ini adalah akun pertama. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
+  if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
   try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data:',e);alert('Data cloud belum dapat dimuat: '+e.message)}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
