@@ -229,7 +229,7 @@ public class LocalStoreBridgePlugin extends Plugin {
     StringBuilder out = new StringBuilder();
     for (int i = 0; i < value.length(); i++) {
       char ch = value.charAt(i);
-      if (ch > 0x7e) out.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int)ch));
+      if (ch > 0x7e) out.append((char)92).append('u').append(String.format(java.util.Locale.ROOT, "%04x", (int)ch));
       else out.append(ch);
     }
     return out.toString();
