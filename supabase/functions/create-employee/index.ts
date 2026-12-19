@@ -1,0 +1,54 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const cors = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), { status, headers: { ...cors, "Content-Type": "application/json" } });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const authHeader = req.headers.get("Authorization") || "";
+  const caller = createClient(url, anon, { global: { headers: { Authorization: authHeader } } });
+  const { data: { user }, error: authError } = await caller.auth.getUser();
+  if (authError || !user) return json({ error: "Unauthorized" }, 401);
+
+  const admin = createClient(url, service);
+  const { data: owner, error: profileError } = await admin.from("profiles")
+    .select("id,store_id,role,is_active").eq("id", user.id).single();
+  if (profileError || !owner || owner.role !== "owner" || !owner.is_active)
+    return json({ error: "Hanya Owner aktif yang dapat membuat akun karyawan." }, 403);
+
+  const body = await req.json().catch(() => ({}));
+  const full_name = String(body.full_name || "").trim();
+  let phone = String(body.phone || "").replace(/[\s()-]/g, "");
+  const password = String(body.password || "");
+  if (phone.startsWith("0")) phone = "+62" + phone.slice(1);
+  if (/^62/.test(phone)) phone = "+" + phone;
+  if (!/^\+62[0-9]{8,13}$/.test(phone) || !full_name || password.length < 8)
+    return json({ error: "Nama wajib diisi, nomor HP Indonesia harus valid, password minimal 8 karakter." }, 400);
+
+  const employee_code = "EMP-" + crypto.randomUUID().slice(0, 8).toUpperCase();
+  const { data: created, error: createError } = await admin.auth.admin.createUser({
+    phone, password, phone_confirm: true,
+    user_metadata: { full_name, employee_code, store_id: owner.store_id },
+  });
+  if (createError || !created.user) return json({ error: createError?.message || "Gagal membuat akun Auth." }, 400);
+
+  const { error: insertError } = await admin.from("profiles").insert({
+    id: created.user.id, store_id: owner.store_id, full_name, role: "employee",
+    is_active: true, phone, employee_code,
+  });
+  if (insertError) {
+    await admin.auth.admin.deleteUser(created.user.id);
+    return json({ error: "Gagal membuat profil karyawan: " + insertError.message }, 400);
+  }
+  return json({ success: true, employee_code, full_name, phone });
+});
