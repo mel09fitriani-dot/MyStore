@@ -225,36 +225,64 @@ function editMove(id){if(!isStoreOwner())return alert('Hanya Owner yang dapat me
 function deleteMove(id){if(!isStoreOwner())return alert('Hanya Owner yang dapat mengubah riwayat stok.');let m=moves.find(x=>x.id===id);if(!m)return;let p=products.find(x=>x.id===m.productId);if(!p)return alert('Produk asal tidak ditemukan');let delta=m.type==='Masuk'?m.qty:-m.qty;if(p.stock-delta<0)return alert('Tidak bisa menghapus karena stok sudah terpakai');if(!confirm('Hapus riwayat pergerakan '+m.product+'? Stok akan disesuaikan kembali.'))return;p.stock-=delta;moves=moves.filter(x=>x.id!==id);save();page('stock')}
 async function employeesPage(){
  if(!isStoreOwner())return alert('Hanya Owner yang dapat mengelola karyawan.');
- $('#app').innerHTML=head('Manajemen Karyawan','<button onclick="showEmployeeCreate()">＋ Tambah</button>')+'<div class="card"><p class="muted">Kelola akun, data, dan status karyawan toko.</p><div id="employeeList" class="empty">Memuat data karyawan...</div></div>';
+ $('#app').innerHTML=head('Manajemen Karyawan','<button type="button" onclick="window.showEmployeeCreate()">＋ Tambah</button>')+'<div class="card"><p class="muted">Kelola akun, data, dan status karyawan toko.</p><div id="employeeList" class="empty">Memuat data karyawan...</div></div>';
  try{
   const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone,employee_code,is_active').eq('store_id',window.msProfile.store_id).eq('role','employee').order('full_name');
   if(error)throw error;
-  $('#employeeList').innerHTML=(data||[]).map(e=>'<div class="item"><span style="flex:1"><strong>'+esc(e.full_name)+'</strong><div class="muted">'+esc(e.employee_code||'-')+' · '+esc(e.phone||'-')+'</div><span class="pill">'+(e.is_active?'Aktif':'Nonaktif')+'</span></span><div class="actions"><button class="small secondary" onclick="migrateEmployeeLogin('+JSON.stringify(e.id)+')">Perbaiki Login</button><button class="small secondary" onclick="editEmployee('+JSON.stringify(e.id)+')">Edit</button><button class="small danger" onclick="toggleEmployee('+JSON.stringify(e.id)+','+(!e.is_active)+')">'+(e.is_active?'Nonaktifkan':'Aktifkan')+'</button></div></div>').join('')||'<div class="empty">Belum ada karyawan.</div>';
+  $('#employeeList').innerHTML=(data||[]).map(e=>'<div class="item"><span style="flex:1"><strong>'+esc(e.full_name)+'</strong><div class="muted">'+esc(e.employee_code||'-')+' · '+esc(e.phone||'-')+'</div><span class="pill">'+(e.is_active?'Aktif':'Nonaktif')+'</span></span><div class="actions"><button type="button" class="small secondary" data-employee-action="repair" data-id="'+esc(e.id)+'">Perbaiki Login</button><button type="button" class="small secondary" data-employee-action="edit" data-id="'+esc(e.id)+'">Edit</button><button type="button" class="small danger" data-employee-action="toggle" data-active="'+(!e.is_active)+'" data-id="'+esc(e.id)+'">'+(e.is_active?'Nonaktifkan':'Aktifkan')+'</button><button type="button" class="small danger" data-employee-action="delete" data-id="'+esc(e.id)+'">Hapus</button></div></div>').join('')||'<div class="empty">Belum ada karyawan.</div>';
  }catch(e){$('#employeeList').innerHTML='<div class="empty bad">Gagal memuat karyawan: '+esc(e.message)+'</div>'}
 }
 async function migrateEmployeeLogin(id){
- if(!confirm('Aktifkan login karyawan menggunakan nomor HP dan password awal yang sudah dibuat? Password tidak diubah.'))return;
+ if(!confirm('Perbaiki identitas login karyawan ini berdasarkan nomor HP yang tersimpan? Password tidak diubah.'))return;
  const {data:profile,error:readError}=await window.msSupabase.from('profiles').select('phone').eq('id',id).eq('store_id',window.msProfile.store_id).single();
  if(readError||!profile?.phone)return alert('Nomor HP karyawan tidak ditemukan.');
  const {data,error}=await window.msSupabase.functions.invoke('manage-employee',{body:{employee_id:id,phone:profile.phone}});
- if(error||data?.error)return alert('Migrasi login gagal: '+(error?.message||data.error));
- alert('Login karyawan sudah diperbaiki. Gunakan nomor HP dan password awal yang sama.');
+ if(error||data?.error)return alert('Perbaiki Login gagal: '+(error?.message||data.error));
+ alert('Identitas login sudah diperbaiki. Karyawan dapat masuk menggunakan nomor HP dan password yang sama.');
+ await employeesPage();
 }
 async function editEmployee(id){
- const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone,employee_code').eq('id',id).eq('store_id',window.msProfile.store_id).single();
- if(error||!data)return alert('Data karyawan tidak ditemukan.');
+ const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone').eq('id',id).eq('store_id',window.msProfile.store_id).single();
+ if(error||!data)return alert('Data karyawan tidak ditemukan: '+(error?.message||''));
  const name=prompt('Nama karyawan:',data.full_name);if(name===null)return;
  const phone=prompt('Nomor HP:',data.phone||'');if(phone===null)return;
  const password=prompt('Password baru (kosongkan jika tidak diubah):','');if(password===null)return;
- const {data:result,error:saveError}=await window.msSupabase.functions.invoke('manage-employee',{body:{employee_id:id,full_name:name.trim(),phone,password}});
+ const body={employee_id:id,full_name:name.trim(),phone};
+ if(password.trim())body.password=password;
+ const {data:result,error:saveError}=await window.msSupabase.functions.invoke('manage-employee',{body});
  if(saveError||result?.error)return alert('Gagal memperbarui: '+(saveError?.message||result.error));
- alert('Data karyawan berhasil diperbarui.');employeesPage();
+ alert('Data karyawan berhasil diperbarui.');await employeesPage();
 }
 async function toggleEmployee(id,is_active){
  if(!confirm(is_active?'Aktifkan kembali akun karyawan?':'Nonaktifkan akun karyawan ini?'))return;
  const {data,error}=await window.msSupabase.functions.invoke('manage-employee',{body:{employee_id:id,is_active}});
  if(error||data?.error)return alert('Gagal mengubah status: '+(error?.message||data.error));
- employeesPage();
+ await employeesPage();
+}
+async function deleteEmployee(id){
+ const {data:employee,error}=await window.msSupabase.from('profiles').select('full_name').eq('id',id).eq('store_id',window.msProfile.store_id).eq('role','employee').single();
+ if(error||!employee)return alert('Data karyawan tidak ditemukan.');
+ if(!confirm('HAPUS PERMANEN akun '+employee.full_name+'? Akun tidak dapat login kembali. Tindakan ini tidak dapat dibatalkan.'))return;
+ const {data,error:deleteError}=await window.msSupabase.functions.invoke('delete-employee',{body:{employee_id:id}});
+ if(deleteError||data?.error)return alert('Gagal menghapus karyawan: '+(deleteError?.message||data.error));
+ alert('Akun karyawan berhasil dihapus.');await employeesPage();
+}
+window.employeesPage=employeesPage;window.migrateEmployeeLogin=migrateEmployeeLogin;window.editEmployee=editEmployee;window.toggleEmployee=toggleEmployee;window.deleteEmployee=deleteEmployee;
+if(!window.msEmployeeActionsBound){
+ document.addEventListener('click',async event=>{
+  const button=event.target.closest('[data-employee-action]');if(!button)return;
+  event.preventDefault();event.stopPropagation();
+  if(button.disabled)return;button.disabled=true;
+  const id=button.dataset.id,action=button.dataset.employeeAction;
+  try{
+   if(action==='repair')await migrateEmployeeLogin(id);
+   else if(action==='edit')await editEmployee(id);
+   else if(action==='toggle')await toggleEmployee(id,button.dataset.active==='true');
+   else if(action==='delete')await deleteEmployee(id);
+  }catch(error){alert('Aksi karyawan gagal: '+(error?.message||String(error)))}
+  finally{button.disabled=false}
+ },true);
+ window.msEmployeeActionsBound=true;
 }
 function customersPage(){$('#app').innerHTML=head('Pelanggan','<button onclick="addCustomer()">＋ Tambah</button>')+'<div class="card">'+(customers.map(c=>'<div class="item"><span style="flex:1"><strong>'+esc(c.name)+'</strong><div class="muted">'+esc(c.phone)+' · '+esc(c.note)+'</div></span><div class="actions"><button class="small secondary" onclick="customerHistory(\''+c.id+'\')">Riwayat</button><button class="small secondary" onclick="editCustomer(\''+c.id+'\')">Edit</button><button class="small danger" onclick="deleteCustomer(\''+c.id+'\')">Hapus</button></div></div>').join('')||'<div class="empty">Belum ada pelanggan</div>')+'</div>'}
 function addCustomer(){let name=prompt('Nama pelanggan:');if(!name||!name.trim())return;let phone=prompt('Nomor WhatsApp:')||'',note=prompt('Catatan (opsional):')||'';customers.push({id:String(Date.now()),name:name.trim(),phone,note});save();page('customers')}
@@ -302,7 +330,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   if(window.msOwnerRetryTimer)clearInterval(window.msOwnerRetryTimer);
   if(data.role==='employee')window.msOwnerRetryTimer=setInterval(()=>{if(navigator.onLine&&sales.some(x=>x.cashierId===window.msUser?.id&&x.cloudStatus==='pending'))retryOwnerDiscovery()},20000);
   gate.style.display='none';document.body.classList.remove('auth-pending');
-  document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN') +(data.role==='employee'&&data.employee_code?' · '+data.employee_code:'') +(data.role==='employee'?(window.msOwnerLan?' · Owner LAN '+esc(window.msOwnerLan.host):' · Owner LAN belum terhubung'):'')+(data.role==='employee'?' <button class="small secondary" style="padding:4px 8px" onclick="retryOwnerDiscovery()">Cari Owner</button>':'')+' <span id="localDbStatus" class="muted">'+(window.msLocalDbReady?'Database lokal aktif':'Mode kompatibilitas lokal')+'</span>　'+(data.role==='owner'?'<button class="small secondary" style="padding:4px 8px" onclick="showEmployeeCreate()">＋ Karyawan</button> ':'')+'<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
+  document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN') +(data.role==='employee'&&data.employee_code?' · '+data.employee_code:'') +(data.role==='employee'?(window.msOwnerLan?' · Owner LAN '+esc(window.msOwnerLan.host):' · Owner LAN belum terhubung'):'')+(data.role==='employee'?' <button class="small secondary" style="padding:4px 8px" onclick="retryOwnerDiscovery()">Cari Owner</button>':'')+' <span id="localDbStatus" class="muted">'+(window.msLocalDbReady?'Database lokal aktif':'Mode kompatibilitas lokal')+'</span>　'+(data.role==='owner'?'<button class="small secondary" style="padding:4px 8px" onclick="window.editOwnerProfile()">Edit Nama Owner</button> <button class="small secondary" style="padding:4px 8px" onclick="window.showEmployeeCreate()">＋ Karyawan</button> ':'')+'<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
   document.querySelectorAll('#tabs button').forEach(b=>{const employeeAllowed=['products','pos','stock'].includes(b.dataset.page);b.style.display=data.role==='employee'&&!employeeAllowed?'none':(b.dataset.page==='employees'&&data.role!=='owner'?'none':'')});
   page('home');
  }
@@ -315,6 +343,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
    btn.disabled=false;if(error){msg.textContent='Login gagal: '+error.message;return}await enter(data.session);
   }catch(err){btn.disabled=false;msg.textContent='Login gagal: '+(err.message||String(err))}
  });
+ window.editOwnerProfile=async()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');const current=window.msProfile.full_name||'';const name=prompt('Nama tampilan Owner:',current);if(name===null)return;if(!name.trim())return alert('Nama Owner tidak boleh kosong.');const {data,error}=await client.functions.invoke('manage-owner',{body:{full_name:name.trim()}});if(error||data?.error)return alert('Gagal mengubah nama Owner: '+(error?.message||data.error));window.msProfile.full_name=data.full_name;const bar=document.getElementById('userbar');if(bar)bar.innerHTML=data.full_name+' · OWNER Database lokal aktif <button class="small secondary" style="padding:4px 8px" onclick="window.editOwnerProfile()">Edit Nama Owner</button> <button class="small secondary" style="padding:4px 8px" onclick="window.showEmployeeCreate()">＋ Karyawan</button> <button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';alert('Nama Owner berhasil diperbarui.');};
  window.showEmployeeCreate=()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');let box=document.createElement('div');box.id='msEmployeeModal';box.style='position:fixed;inset:0;z-index:999;background:#0009;display:flex;align-items:center;justify-content:center;padding:18px';box.innerHTML=`<div class="card" style="width:100%;max-width:420px"><h3>Buat Akun Karyawan</h3><label>Nama Karyawan</label><input id="msEmpName" placeholder="Nama lengkap"><label>Nomor HP (+62 atau 08)</label><input id="msEmpPhone" inputmode="tel" placeholder="08xxxxxxxxxx"><label>Password awal</label><input id="msEmpPassword" type="password" minlength="8" placeholder="Minimal 8 karakter"><div id="msEmpMsg" class="muted"></div><div class="actions"><button id="msEmpCreate" onclick="createEmployeeAccount()">Buat Akun</button><button class="secondary" onclick="document.getElementById('msEmployeeModal').remove()">Batal</button></div></div>`;document.body.appendChild(box)};window.createEmployeeAccount=async()=>{let name=document.getElementById('msEmpName').value.trim(),phone=document.getElementById('msEmpPhone').value.trim(),password=document.getElementById('msEmpPassword').value,msg=document.getElementById('msEmpMsg'),btn=document.getElementById('msEmpCreate');if(!name||!phone||password.length<8){msg.textContent='Lengkapi nama, nomor HP dan password minimal 8 karakter.';return}btn.disabled=true;msg.textContent='Membuat akun...';let {data,error}=await client.functions.invoke('create-employee',{body:{full_name:name,phone,password}});btn.disabled=false;if(error){let detail=error.message||'Periksa Edge Function dan konfigurasi Supabase.';try{if(error.context&&typeof error.context.clone==='function'){const raw=await error.context.clone().text();if(raw){try{const parsed=JSON.parse(raw);detail=parsed.error||parsed.message||raw}catch{detail=raw}}}}catch(parseError){console.warn('Tidak dapat membaca detail Edge Function:',parseError)}msg.textContent='Gagal: '+detail;return}msg.textContent='Akun berhasil dibuat. Employee User ID: '+data.employee_code;setTimeout(()=>{document.getElementById('msEmployeeModal')?.remove();if(window.msProfile?.role==='owner')page('employees')},700);}; window.msLogout=async()=>{await client.auth.signOut();showGate('Anda sudah keluar.')};
  client.auth.getSession().then(({data})=>enter(data.session));
  client.auth.onAuthStateChange((_event,session)=>{if(!session)enter(null)});
