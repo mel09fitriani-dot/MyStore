@@ -452,12 +452,13 @@ async function migrateEmployeeLogin(id){
  await employeesPage();
 }
 async function editEmployee(id){
- const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone').eq('id',id).eq('store_id',window.msProfile.store_id).single();
+ const {data,error}=await window.msSupabase.from('profiles').select('id,full_name,phone,branch_id').eq('id',id).eq('store_id',window.msProfile.store_id).single();
  if(error||!data)return alert('Data karyawan tidak ditemukan: '+(error?.message||''));
  const name=prompt('Nama karyawan:',data.full_name);if(name===null)return;
  const phone=prompt('Nomor HP:',data.phone||'');if(phone===null)return;
+ const branchList=window.msBranches||[];const currentIndex=Math.max(0,branchList.findIndex(b=>b.id===data.branch_id));const branchChoice=prompt('Pilih nomor cabang:\n'+branchList.map((b,i)=>(i+1)+'. '+b.name).join('\n'),String(currentIndex+1));if(branchChoice===null)return;const branch=branchList[Number(branchChoice)-1];if(!branch)return alert('Nomor cabang tidak valid.');
  const password=prompt('Password baru (kosongkan jika tidak diubah):','');if(password===null)return;
- const body={employee_id:id,full_name:name.trim(),phone};
+ const body={employee_id:id,full_name:name.trim(),phone,branch_id:branch.id};
  if(password.trim())body.password=password;
  const {data:result,error:saveError}=await window.msSupabase.functions.invoke('manage-employee',{body});
  if(saveError||result?.error)return alert('Gagal memperbarui: '+(saveError?.message||result.error));
