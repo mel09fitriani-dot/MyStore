@@ -162,7 +162,7 @@ public class LocalStoreForegroundService extends Service {
         if (invoice.isEmpty() || identity.length != 2 || !identity[0].equals(transaction.optString("cashierId")) ||
             !identity[1].equals(transaction.optString("store_id")) || !transaction.has("items") ||
             !transaction.opt("items").getClass().equals(JSONArray.class) || transaction.getJSONArray("items").length() == 0) {
-          writeResponse(out, 400, "Bad Request", "{\\"error\\":\\"invalid_transaction\\\"}");
+          writeResponse(out, 400, "Bad Request", "{\"error\":\"invalid_transaction\"}");
           return;
         }
         ContentValues values = new ContentValues();
