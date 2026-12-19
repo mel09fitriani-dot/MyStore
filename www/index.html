@@ -34,7 +34,7 @@ async function initLocalDatabase(){
  }catch(e){localDbState='Mode kompatibilitas lokal · IndexedDB tidak tersedia';window.msLocalDbReady=false;console.error('MyStore local database:',e)}
  const status=document.getElementById('localDbStatus');if(status)status.textContent=localDbState;
 }
-function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});scheduleStoreCloudSync();return localDbWriteQueue}
+function save(){const snapshot={products,sales,customers,expenses,moves};LOCAL_KEYS.forEach(k=>{try{let value=snapshot[k];if(k==='products')value=value.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));localStorage.setItem('ms_'+k,JSON.stringify(value))}catch(e){console.warn('MyStore localStorage quota:',e)}});if(localDb)localDbWriteQueue=localDbWriteQueue.then(()=>localDbPutMany(LOCAL_KEYS.map(k=>[k,JSON.parse(JSON.stringify(snapshot[k]))]))).catch(e=>{localDbState='Gagal menulis database lokal';console.error('MyStore IndexedDB write:',e)});scheduleStoreCloudSync();scheduleOwnerCatalogSync();return localDbWriteQueue}
 let msCloudSyncTimer=null,msCloudLoading=false;
 async function loadStoreDataFromCloud(){
  if(!window.msSupabase||!window.msProfile)return;
@@ -57,6 +57,51 @@ async function syncStoreDataToCloud(){
  if(error){console.error('MyStore cloud data sync:',error);return false}
  return true;
 }
+let msOwnerCatalogTimer=null;
+async function publishOwnerCatalog(){
+ if(window.msProfile?.role!=='owner'||!window.msProfile.store_id)return false;
+ const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+ if(!bridge?.saveOwnerCatalog)return false;
+ const clean=products.map(p=>({...p,image:(p.image||'').startsWith('data:image/')?'':p.image}));
+ try{await bridge.saveOwnerCatalog({storeId:window.msProfile.store_id,products:clean});return true}
+ catch(e){console.error('MyStore LAN catalog publish:',e);return false}
+}
+function scheduleOwnerCatalogSync(){
+ if(window.msProfile?.role!=='owner')return;
+ clearTimeout(msOwnerCatalogTimer);
+ msOwnerCatalogTimer=setTimeout(()=>publishOwnerCatalog(),700);
+}
+async function pullOwnerCatalog(){
+ if(window.msProfile?.role!=='employee')return false;
+ const pair=read('owner_device_pair',null),bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+ if(!pair?.device_token||!pair?.host||!bridge?.fetchOwnerCatalog)return false;
+ const result=await bridge.fetchOwnerCatalog({host:pair.host,port:pair.port||18765,deviceToken:pair.device_token});
+ if(result?.store_id!==window.msProfile.store_id||!Array.isArray(result.products))throw new Error('Katalog Owner tidak cocok dengan toko karyawan.');
+ products=result.products;await save();return true;
+}
+async function syncOwnerLanTransactions(){
+ if(window.msProfile?.role!=='owner')return {received:0,skipped:0};
+ const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+ if(!bridge?.getOwnerTransactions)return {received:0,skipped:0};
+ const result=await bridge.getOwnerTransactions({storeId:window.msProfile.store_id});
+ let received=0,skipped=0;
+ for(const row of (result?.transactions||[])){
+  const sale=row?.payload;if(!sale?.invoice||sale.store_id!==window.msProfile.store_id){skipped++;continue}
+  if(sales.some(x=>x.invoice===sale.invoice))continue;
+  const items=Array.isArray(sale.items)?sale.items:[];
+  if(!items.length||items.some(item=>!products.some(p=>String(p.id)===String(item.id)))){skipped++;console.warn('Transaksi LAN menunggu produk cocok:',sale.invoice);continue}
+  if(items.some(item=>{const p=products.find(x=>String(x.id)===String(item.id));return !p||Number(p.stock||0)<Number(item.qty||0)})){skipped++;console.warn('Stok Owner tidak cukup untuk transaksi LAN:',sale.invoice);continue}
+  for(const item of items){
+   const p=products.find(x=>String(x.id)===String(item.id));p.stock-=Number(item.qty);
+   moves.push({id:'LAN-'+sale.invoice+'-'+item.id,date:sale.date||new Date(row.received_at||Date.now()).toLocaleString('id-ID'),product:p.name,productId:p.id,productSku:p.sku||'',type:'Keluar (penjualan karyawan)',qty:Number(item.qty),ref:sale.invoice,remark:'Kasir: '+(sale.cashierName||'-')});
+  }
+  sale.cloudStatus='owner_received';sale.ownerReceivedAt=new Date(row.received_at||Date.now()).toISOString();
+  sales.push(sale);received++;
+ }
+ if(received)await save();
+ return {received,skipped};
+}
+window.syncOwnerLanTransactions=syncOwnerLanTransactions;
 window.msSyncStoreData=syncStoreDataToCloud;
 function scheduleStoreCloudSync(){
  if(msCloudLoading||!window.msProfile||window.msProfile.role!=='owner')return;
@@ -336,12 +381,12 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   }
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil akun belum aktif. Periksa konfigurasi Owner MyStore. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
-  if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
-  if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);console.info('MyStore Owner LAN paired:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
+  if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();await publishOwnerCatalog();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
+  if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);await pullOwnerCatalog();console.info('MyStore Owner LAN paired and catalog loaded:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN/katalog belum siap:',e.message)}}
   if(data.role==='owner'){try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data (fallback ke database lokal Owner):',e)}}else{console.info('Karyawan menggunakan jalur Owner LAN; tidak membaca tabel store_data Supabase')}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   if(window.msOwnerRetryTimer)clearInterval(window.msOwnerRetryTimer);
-  if(data.role==='employee')window.msOwnerRetryTimer=setInterval(()=>{if(navigator.onLine&&sales.some(x=>x.cashierId===window.msUser?.id&&x.cloudStatus==='pending'))retryOwnerDiscovery()},20000);
+  if(data.role==='employee')window.msOwnerRetryTimer=setInterval(async()=>{if(!navigator.onLine)return;try{if(!read('owner_device_pair',null)?.device_token)await retryOwnerDiscovery();await pullOwnerCatalog();await syncPendingSales()}catch(e){console.warn('MyStore LAN retry:',e.message)}},20000);if(data.role==='owner'&&window.msOwnerLedgerTimer)clearInterval(window.msOwnerLedgerTimer);if(data.role==='owner')window.msOwnerLedgerTimer=setInterval(()=>syncOwnerLanTransactions().catch(e=>console.warn('Owner LAN ledger:',e.message)),5000);
   gate.style.display='none';document.body.classList.remove('auth-pending');
   document.getElementById('userbar').innerHTML=data.full_name+' · '+(data.role==='owner'?'OWNER':'KARYAWAN') +(data.role==='employee'&&data.employee_code?' · '+data.employee_code:'') +(data.role==='employee'?(window.msOwnerLan?' · Owner LAN '+esc(window.msOwnerLan.host):' · Owner LAN belum terhubung'):'')+(data.role==='employee'?' <button class="small secondary" style="padding:4px 8px" onclick="retryOwnerDiscovery()">Cari Owner</button>':'')+' <span id="localDbStatus" class="muted">'+(window.msLocalDbReady?'Database lokal aktif':'Mode kompatibilitas lokal')+'</span>　'+(data.role==='owner'?'<button class="small secondary" style="padding:4px 8px" onclick="window.editOwnerProfile()">Edit Nama Owner</button> <button class="small secondary" style="padding:4px 8px" onclick="window.showEmployeeCreate()">＋ Karyawan</button> ':'')+'<button class="small secondary" style="padding:4px 8px" onclick="msLogout()">Keluar</button>';
   document.querySelectorAll('#tabs button').forEach(b=>{const employeeAllowed=['products','pos','stock'].includes(b.dataset.page);b.style.display=data.role==='employee'&&!employeeAllowed?'none':(b.dataset.page==='employees'&&data.role!=='owner'?'none':'')});
