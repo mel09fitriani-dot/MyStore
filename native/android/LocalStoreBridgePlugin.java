@@ -184,6 +184,47 @@ public class LocalStoreBridgePlugin extends Plugin {
     }, "MyStore-Owner-health").start();
   }
 
+  @PluginMethod public void pairEmployee(PluginCall call) {
+    String host = call.getString("host", "");
+    int port = call.getInt("port", 18765);
+    String accessToken = call.getString("accessToken", "");
+    if (host.isEmpty() || accessToken.isEmpty() || port < 1 || port > 65535) {
+      call.reject("Informasi pairing karyawan tidak lengkap.");
+      return;
+    }
+    new Thread(() -> {
+      java.net.HttpURLConnection connection = null;
+      try {
+        java.net.URL url = new java.net.URL("http://" + host + ":" + port + "/pair");
+        connection = (java.net.HttpURLConnection)url.openConnection();
+        connection.setRequestMethod("POST");
+        connection.setConnectTimeout(8000);
+        connection.setReadTimeout(10000);
+        connection.setDoOutput(true);
+        connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+        connection.setRequestProperty("Authorization", "Bearer " + accessToken);
+        byte[] body = new org.json.JSONObject().put("access_token", accessToken).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        connection.setFixedLengthStreamingMode(body.length);
+        try (java.io.OutputStream output = connection.getOutputStream()) { output.write(body); }
+        int status = connection.getResponseCode();
+        java.io.InputStream stream = status >= 200 && status < 300 ? connection.getInputStream() : connection.getErrorStream();
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        if (stream != null) try (java.io.InputStream input = stream) {
+          byte[] buffer = new byte[2048]; int count;
+          while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+        }
+        String response = output.toString("UTF-8");
+        if (status != 200) throw new java.io.IOException("HTTP " + status + ": " + response);
+        JSObject result = new JSObject(response);
+        call.resolve(result);
+      } catch (Exception e) {
+        call.reject("Pairing ke Owner gagal: " + e.getMessage(), e);
+      } finally {
+        if (connection != null) connection.disconnect();
+      }
+    }, "MyStore-employee-pairing").start();
+  }
+
   @PluginMethod public void stopOwnerService(PluginCall call) {
     Intent intent = new Intent(getContext(), LocalStoreForegroundService.class);
     intent.setAction(LocalStoreForegroundService.ACTION_STOP);
