@@ -1,7 +1,7 @@
 name: Build MyStore Android APK
 on:
   push:
-    branches: [main]
+    branches: [main, feature/owner-lan-foundation]
   workflow_dispatch:
 permissions:
   contents: read
