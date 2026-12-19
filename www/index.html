@@ -128,6 +128,18 @@ function trendBuckets(mode){const now=new Date(),out=[];if(mode==='daily'){for(l
 function trendChart(mode){let bs=trendBuckets(mode),sets=bs.map(b=>sales.filter(x=>{let d=x.dateKey||'';return mode==='daily'?d===b.key:mode==='weekly'?d>=b.key&&d<=b.end.toISOString().slice(0,10):d.startsWith(b.key)})),rev=sets.map(a=>sum(a,x=>x.total||0)),prof=sets.map(a=>sum(a,x=>x.profit||0)),cnt=sets.map(a=>a.length),mx=Math.max(1,...rev),step=mode==='daily'?43:mode==='weekly'?37:48,bars=rev.map((v,i)=>{let h=Math.max(2,v/mx*105),x=26+i*step;return '<rect x="'+x+'" y="'+(120-h)+'" width="23" height="'+h+'" rx="4" fill="#355675"><title>'+bs[i].label+': '+money(v)+'</title></rect><text x="'+(x+11)+'" y="140" text-anchor="middle" font-size="9" fill="#718096">'+bs[i].label+'</text>'}).join('');return '<div class="card"><div class="item"><h3>Tren Omzet</h3><span class="pill">'+(mode==='daily'?'7 hari':mode==='weekly'?'8 minggu':'6 bulan')+'</span></div><div class="actions" style="margin-bottom:10px"><button class="small '+(mode==='daily'?'':'secondary')+'" onclick="setTrend(\'daily\')">Harian</button><button class="small '+(mode==='weekly'?'':'secondary')+'" onclick="setTrend(\'weekly\')">Mingguan</button><button class="small '+(mode==='monthly'?'':'secondary')+'" onclick="setTrend(\'monthly\')">Bulanan</button></div><svg viewBox="0 0 '+(26+bs.length*step)+' 150" width="100%" role="img" aria-label="Grafik omzet">'+bars+'</svg><div class="grid"><div><span class="muted">Omzet periode</span><div class="metric">'+money(sum(rev,x=>x))+'</div></div><div><span class="muted">Transaksi</span><div class="metric">'+sum(cnt,x=>x)+'</div></div></div></div><div class="card"><h3>Tren Laba & Transaksi</h3><div class="tablewrap"><table><thead><tr><th>Periode</th><th>Transaksi</th><th>Laba kotor</th></tr></thead><tbody>'+bs.map((b,i)=>'<tr><td>'+b.label+'</td><td>'+cnt[i]+'</td><td>'+money(prof[i])+'</td></tr>').join('')+'</tbody></table></div></div>'}
 function setTrend(m){trendMode=m;home()}
 function home(){let rev=sum(sales.filter(x=>x.dateKey===today()),x=>x.total),all=sum(sales,x=>x.total),low=products.filter(x=>x.stock<=x.min);$('#app').innerHTML='<section class="hero">Omzet Hari Ini<strong>'+money(rev)+'</strong><span class="muted">Total omzet sepanjang waktu: '+money(all)+'</span></section>'+trendChart(trendMode)+'<div class="grid"><div class="card">Produk Aktif<div class="metric">'+products.length+'</div></div><div class="card">Total Stok<div class="metric">'+sum(products,x=>x.stock)+'</div></div><div class="card">Transaksi<div class="metric">'+sales.length+'</div></div><div class="card">Estimasi Laba Kotor<div class="metric">'+money(sum(sales,x=>x.profit||0))+'</div></div></div><div class="card"><div class="item"><h3>Perlu Restock</h3><span class="pill">'+low.length+' produk</span></div>'+(low.map(x=>'<div class="item"><span>'+esc(x.name)+'<div class="muted">Minimum '+x.min+'</div></span><b class="bad">'+x.stock+' tersisa</b></div>').join('')||'<div class="empty">Semua stok aman</div>')+'</div><div class="card"><h3>Transaksi Terakhir</h3>'+(sales.slice(-5).reverse().map(x=>'<div class="item"><span>'+esc(x.invoice)+'<div class="muted">'+esc(x.date)+' · '+esc(x.payment)+'</div></span><b>'+money(x.total)+'</b></div>').join('')||'<div class="empty">Belum ada transaksi</div>')+'</div>'}
+async function pairEmployeeWithOwner(session){
+ if(window.msProfile?.role!=='employee'||!window.msOwnerLan)throw new Error('Owner LAN belum siap.');
+ const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+ if(!bridge?.pairEmployee)throw new Error('APK belum mendukung pairing. Perbarui APK.');
+ const accessToken=session?.access_token||(await window.msSupabase.auth.getSession()).data?.session?.access_token;
+ if(!accessToken)throw new Error('Sesi login karyawan tidak tersedia.');
+ const paired=await bridge.pairEmployee({host:window.msOwnerLan.host,port:window.msOwnerLan.port,accessToken});
+ if(!paired?.device_token||paired.employee_id!==window.msProfile.id||paired.store_id!==window.msProfile.store_id)throw new Error('Respons pairing Owner tidak valid.');
+ localStorage.setItem('ms_owner_device_pair',JSON.stringify({host:window.msOwnerLan.host,port:window.msOwnerLan.port,employee_id:paired.employee_id,store_id:paired.store_id,device_token:paired.device_token}));
+ window.msOwnerLan.paired=true;
+ return paired;
+}
 async function retryOwnerDiscovery(){
  if(window.msProfile?.role!=='employee')return;
  const el=document.getElementById('ownerLanStatus');if(el)el.textContent='Mencari Owner...';
@@ -136,7 +148,9 @@ async function retryOwnerDiscovery(){
   const discovered=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();
   if(!window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth)throw new Error('APK belum memiliki pemeriksaan kesehatan LAN. Perbarui APK.');
   window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:discovered.host,port:discovered.port});
-  if(el)el.textContent='Owner LAN siap: '+window.msOwnerLan.host+':'+window.msOwnerLan.port;
+  const session=(await window.msSupabase.auth.getSession()).data?.session;
+  await pairEmployeeWithOwner(session);
+  if(el)el.textContent='Owner siap · perangkat karyawan terhubung: '+window.msOwnerLan.host;
  }catch(e){window.msOwnerLan=null;if(el)el.textContent='Belum terhubung · '+e.message}
 }
 window.retryOwnerDiscovery=retryOwnerDiscovery;
@@ -248,7 +262,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil Owner belum aktif. Pastikan backend MyStore sudah terpasang dan akun ini adalah akun pertama. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
   if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
-  if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();if(window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth)window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:window.msOwnerLan.host,port:window.msOwnerLan.port});console.info('MyStore Owner LAN siap:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
+  if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);console.info('MyStore Owner LAN paired:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
   try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data:',e);alert('Data cloud belum dapat dimuat: '+e.message)}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
