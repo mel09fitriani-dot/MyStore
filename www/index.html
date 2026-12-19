@@ -133,8 +133,10 @@ async function retryOwnerDiscovery(){
  const el=document.getElementById('ownerLanStatus');if(el)el.textContent='Mencari Owner...';
  try{
   if(!window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner)throw new Error('Fitur LAN tersedia pada APK Android terbaru.');
-  window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();
-  if(el)el.textContent='Owner ditemukan: '+window.msOwnerLan.host;
+  const discovered=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();
+  if(!window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth)throw new Error('APK belum memiliki pemeriksaan kesehatan LAN. Perbarui APK.');
+  window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:discovered.host,port:discovered.port});
+  if(el)el.textContent='Owner LAN siap: '+window.msOwnerLan.host+':'+window.msOwnerLan.port;
  }catch(e){window.msOwnerLan=null;if(el)el.textContent='Belum terhubung · '+e.message}
 }
 window.retryOwnerDiscovery=retryOwnerDiscovery;
@@ -246,7 +248,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil Owner belum aktif. Pastikan backend MyStore sudah terpasang dan akun ini adalah akun pertama. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
   if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
-  if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();console.info('MyStore Owner ditemukan:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner belum ditemukan:',e.message)}}
+  if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();if(window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth)window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:window.msOwnerLan.host,port:window.msOwnerLan.port});console.info('MyStore Owner LAN siap:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
   try{await loadStoreDataFromCloud()}catch(e){console.error('Load store cloud data:',e);alert('Data cloud belum dapat dimuat: '+e.message)}
   if(window.syncPendingSales)setTimeout(()=>window.syncPendingSales(),0);
   gate.style.display='none';document.body.classList.remove('auth-pending');
