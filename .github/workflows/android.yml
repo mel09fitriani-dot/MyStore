@@ -71,7 +71,7 @@ jobs:
               <uses-permission android:name="android.permission.INTERNET" />
               <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
           '''
-          s = s.replace("<application", permissions + "\\n    <application", 1)
+          s = s.replace("<application", permissions + "\n    <application", 1)
           service = '''
                   <service
                       android:name=".LocalStoreForegroundService"
@@ -79,7 +79,7 @@ jobs:
                       android:exported="false"
                       android:foregroundServiceType="dataSync" />
           '''
-          s = s.replace("</application>", service + "\\n    </application>", 1)
+          s = s.replace("</application>", service + "\n    </application>", 1)
           manifest.write_text(s)
           PY
       - name: Add camera permission for barcode scanning
