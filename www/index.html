@@ -2,7 +2,37 @@
 <html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#24364b"><title>MyStore — Retail Management</title>
 <style>
 :root{--bg:#f3f5f7;--paper:#ffffff;--ink:#202b3c;--muted:#718096;--line:#e3e8ef;--gold:#b18a4b;--dark:#24364b;--green:#23845b;--red:#bd5148;--blue:#315b83}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px Inter,system-ui,-apple-system,sans-serif;padding-bottom:88px}.top{position:sticky;top:0;z-index:5;padding:16px 20px;background:var(--paper);border-bottom:1px solid var(--line);box-shadow:0 2px 12px #1d2b3a08;font:600 25px Georgia;letter-spacing:.2px}.top small{display:block;font:600 10px system-ui;letter-spacing:2.3px;color:var(--gold)}main{max-width:960px;margin:auto;padding:18px}.pagehead{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0 18px}h2{font-size:23px;letter-spacing:-.45px;margin:0;color:#1d2a3b}h3{margin:0 0 12px;font-size:15px}.muted,.hint{color:var(--muted);font-size:12px}.hero{background:linear-gradient(118deg,#1d2d40,#355675);color:#fff;border-radius:18px;padding:23px;box-shadow:0 10px 26px #20364b20}.hero strong{font:600 34px Georgia;display:block;margin:9px 0}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}.card{background:var(--paper);border:1px solid var(--line);border-radius:14px;padding:17px;margin-bottom:13px;box-shadow:0 3px 12px #1c2d4008}.metric{font-size:23px;font-weight:750;margin-top:7px;letter-spacing:-.5px}.pill{display:inline-block;background:#f5efe4;color:#8a6935;border-radius:7px;padding:5px 9px;font-size:11px;font-weight:650}.ok{color:var(--green)}.bad{color:var(--red)}button{border:0;border-radius:9px;background:var(--dark);color:white;padding:11px 15px;font-weight:650;cursor:pointer;box-shadow:0 2px 5px #17283a12}button.secondary{background:#edf1f5;color:#31465d;box-shadow:none}button.danger{background:#faeeec;color:#a33f38;box-shadow:none}button.small{padding:7px 10px;font-size:12px}button:disabled{opacity:.45}.actions{display:flex;gap:7px;flex-wrap:wrap}.tabs{position:fixed;bottom:0;left:0;right:0;z-index:10;display:flex;justify-content:space-around;gap:3px;background:#ffffffed;backdrop-filter:blur(14px);padding:9px 3px calc(9px + env(safe-area-inset-bottom));border-top:1px solid var(--line);overflow-x:auto}.tabs button{background:transparent;color:#64748b;padding:9px 10px;font-size:11px;white-space:nowrap;box-shadow:none}.tabs button.active{background:#eaf0f6;color:#233b54;font-weight:750}input,select,textarea{width:100%;padding:12px;border:1px solid #dce3eb;border-radius:9px;margin:5px 0 11px;background:#fff;color:var(--ink);font:inherit;outline:none}input:focus,select:focus,textarea:focus{border-color:#8da8c1;box-shadow:0 0 0 3px #315b8312}label{font-size:12px;color:var(--muted);font-weight:600}.formgrid{display:grid;grid-template-columns:minmax(0,1fr);gap:0}.formgrid>label{display:block;margin-top:8px}.formgrid>input,.formgrid>select,.formgrid>textarea{min-width:0;box-sizing:border-box}.formgrid>div{min-width:0}.formgrid .actions{display:flex;flex-wrap:wrap;gap:8px}.formgrid .actions button{flex:0 1 auto;white-space:normal;max-width:100%}.item{padding:12px 0;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:8px}.item:last-child{border:0}.item strong{display:block}.right{text-align:right}.tablewrap{overflow-x:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}td,th{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line)}th{font-size:11px;color:var(--muted);background:#f7f9fb}.empty{text-align:center;color:var(--muted);padding:26px}.search{margin-bottom:10px}.photo{width:48px;height:48px;object-fit:cover;border-radius:9px;background:#edf1f5}.total{font-size:25px;font-weight:800;color:#1d2d40}@media(min-width:650px){.grid{grid-template-columns:repeat(4,1fr)}.tabs{justify-content:center;gap:18px}.tabs button{font-size:13px;padding:10px 18px}}@media(max-width:380px){.tabs button{font-size:10px;padding:7px 5px}}
-#authGate{position:fixed;inset:0;z-index:30;background:#f3f5f7;display:flex;align-items:center;justify-content:center;padding:22px}#authGate .authbox{width:100%;max-width:390px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 12px 34px #1d2d4014}#authGate h2{margin-bottom:6px}#authGate button{width:100%;margin-top:8px}#authMsg{min-height:18px;color:var(--red);font-size:12px}.userbar{font:600 11px system-ui;color:var(--muted);margin-top:5px}body.auth-pending main,body.auth-pending .tabs{visibility:hidden}body.auth-pending{padding-bottom:0}</style></head><body class="auth-pending"><header class="top">MyStore <small>RETAIL MANAGEMENT</small><div class="userbar" id="userbar"></div></header><main id="app"></main>
+#authGate{position:fixed;inset:0;z-index:30;background:#f3f5f7;display:flex;align-items:center;justify-content:center;padding:22px}#authGate .authbox{width:100%;max-width:390px;background:#fff;border:1px solid var(--line);border-radius:18px;padding:24px;box-shadow:0 12px 34px #1d2d4014}#authGate h2{margin-bottom:6px}#authGate button{width:100%;margin-top:8px}#authMsg{min-height:18px;color:var(--red);font-size:12px}.userbar{font:600 11px system-ui;color:var(--muted);margin-top:5px}body.auth-pending main,body.auth-pending .tabs{visibility:hidden}body.auth-pending{padding-bottom:0}
+/* Mobile POS layout refinement */
+#userbar{display:flex;align-items:center;flex-wrap:wrap;gap:7px;line-height:1.45;min-width:0}
+#userbar>button{flex:0 0 auto}
+.tabs{justify-content:flex-start;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scroll-snap-type:x proximity;-webkit-overflow-scrolling:touch}
+.tabs button{flex:0 0 auto;scroll-snap-align:start}
+.pos-price-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.pos-price-grid>div{min-width:0}
+.pos-price-grid input{min-width:0;font-variant-numeric:tabular-nums}
+.cart-item{gap:12px}
+@media(max-width:600px){
+ body{padding-bottom:82px}
+ .top{padding:13px 16px;font-size:23px}
+ main{padding:12px}
+ .card{padding:15px;border-radius:14px}
+ .pagehead{align-items:flex-start;flex-wrap:wrap}
+ .cart-item{flex-direction:column;align-items:stretch!important}
+ .cart-item>div:first-child{width:100%;min-width:0}
+ .cart-item>.actions{align-self:flex-end;align-items:center}
+ .pos-price-grid{grid-template-columns:minmax(0,1fr)!important;gap:2px!important}
+ .pos-price-grid label{display:block;margin:5px 0 2px;font-size:13px}
+ .pos-price-grid input{width:100%;min-height:48px;margin:2px 0 8px;padding:12px 14px;font-size:16px}
+ .cart-item .actions button{min-width:42px;min-height:40px}
+ .tabs{gap:5px;padding:7px 8px calc(7px + env(safe-area-inset-bottom));justify-content:flex-start}
+ .tabs button{padding:9px 12px;font-size:11px}
+ #userbar{font-size:12px;gap:6px}
+ #userbar>button{font-size:11px;padding:7px 9px!important}
+ .total{font-size:23px}
+}
+@media(min-width:601px){.pos-price-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style></head><body class="auth-pending"><header class="top">MyStore <small>RETAIL MANAGEMENT</small><div class="userbar" id="userbar"></div></header><main id="app"></main>
 <nav class="tabs" id="tabs"><button data-page="home" onclick="page('home')">⌂ Beranda</button><button data-page="products" onclick="page('products')">Produk</button><button data-page="pos" onclick="page('pos')">Kasir</button><button data-page="stock" onclick="page('stock')">Stok</button><button data-page="customers" onclick="page('customers')">Pelanggan</button><button data-page="employees" onclick="page('employees')">Karyawan</button><button data-page="finance" onclick="page('finance')">Keuangan</button><button data-page="reports" onclick="page('reports')">Laporan</button></nav>
 <script>
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -282,8 +312,8 @@ function posPage(){
  let q=($('#qpos')?.value||'').toLowerCase(),subtotal=cartSubtotal(),discount=cartDiscountTotal(),total=cartGrandTotal();
  const cartHtml=cart.map(x=>{
   const unit=Number(x.price||0),qty=Number(x.qty||0),lineSubtotal=unit*qty,lineDiscount=Math.min(lineSubtotal,Math.max(0,Number(x.discount||0))),finalUnit=qty?(lineSubtotal-lineDiscount)/qty:unit,confirmed=!!x.discountConfirmed,id=esc(x.id);
-  return `<div class="item" style="align-items:flex-start"><div style="flex:1;min-width:0"><strong>${esc(x.name)}</strong><div class="muted">Harga katalog ${money(unit)} × ${qty} = ${money(lineSubtotal)}</div>
-  <div class="formgrid" style="grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">
+  return `<div class="item cart-item" style="align-items:flex-start"><div style="flex:1;min-width:0"><strong>${esc(x.name)}</strong><div class="muted">Harga katalog ${money(unit)} × ${qty} = ${money(lineSubtotal)}</div>
+  <div class="formgrid pos-price-grid" style="gap:8px;margin-top:8px">
    <div><label>Harga Jual Final / unit (Rp)</label><input id="itemFinalPrice-${id}" type="number" inputmode="numeric" min="0" max="${unit}" step="1" value="${Math.round(finalUnit)}" oninput="updateCartDiscountInput('${id}','finalprice',this.value)" style="margin-bottom:4px"></div>
    <div><label>Diskon (%)</label><input id="itemDiscountPct-${id}" type="number" inputmode="decimal" min="0" max="100" step="0.01" value="${Number((lineSubtotal?lineDiscount/lineSubtotal*100:0).toFixed(2))}" oninput="updateCartDiscountInput('${id}','percent',this.value)" style="margin-bottom:4px"></div>
    <div><label>Nominal Diskon (Rp)</label><input id="itemDiscount-${id}" type="number" inputmode="numeric" min="0" max="${lineSubtotal}" value="${lineDiscount}" oninput="updateCartDiscountInput('${id}','amount',this.value)" style="margin-bottom:4px"></div>
