@@ -38,7 +38,7 @@ public class LocalStoreBridgePlugin extends Plugin {
     if (rejectCall && pending != null) pending.reject(message);
   }
 
-  @Override protected void handleOnDestroy() {
+  @Override public void handleOnDestroy() {
     cleanupDiscovery(true, "Penemuan Owner dihentikan karena aplikasi ditutup.");
     super.handleOnDestroy();
   }
