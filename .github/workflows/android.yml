@@ -35,6 +35,23 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Validate every inline JavaScript block before Android build
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("www/index.html").read_text()
+          blocks = re.findall(r'<script(?:\\s[^>]*)?>(.*?)</script>', html, flags=re.S|re.I)
+          if not blocks:
+              raise SystemExit("No inline JavaScript blocks found")
+          for i, block in enumerate(blocks, 1):
+              Path(f"/tmp/mystore-inline-{i}.js").write_text(block)
+          print(f"Extracted {len(blocks)} inline JavaScript blocks")
+          PY
+          for f in /tmp/mystore-inline-*.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
