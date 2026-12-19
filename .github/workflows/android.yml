@@ -1,7 +1,7 @@
 name: Build MyStore Android APK
 on:
   push:
-    branches: [main, feature/owner-lan-foundation]
+    branches: [main, feature/owner-lan-foundation, feature/enterprise-multi-owner]
   workflow_dispatch:
 permissions:
   contents: read
@@ -30,6 +30,7 @@ jobs:
           supabase functions deploy manage-employee
           supabase functions deploy delete-employee
           supabase functions deploy manage-owner
+          supabase functions deploy register-owner
   build:
     runs-on: ubuntu-latest
     steps:
