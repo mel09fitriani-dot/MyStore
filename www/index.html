@@ -272,12 +272,31 @@ async function syncSaleToCloud(sale){
  sale.cloudStatus='synced';sale.cloudId=data?.sale_id||null;sale.cloudSyncedAt=new Date().toISOString();sale.cloudError=null;save();return data;
 }
 async function syncPendingSales(){
- if(!window.msUser||!window.msProfile)return;
- for(const sale of sales.filter(x=>x.cashierId===window.msUser.id&&x.cloudStatus==='pending')){
-  try{await syncSaleToCloud(sale)}catch(e){sale.cloudError=e.message;save();console.error('MyStore cloud sync:',e.message)}
+ if(!window.msUser||!window.msProfile)return {sent:0,failed:0};
+ let sent=0,failed=0;
+ for(const sale of sales.filter(x=>x.cashierId===window.msUser.id&&['pending','retry'].includes(x.cloudStatus))){
+  try{await syncSaleToCloud(sale);sent++}
+  catch(e){sale.cloudStatus='pending';sale.cloudError=e.message;await save();failed++;console.error('MyStore cloud sync:',e.message)}
  }
+ return {sent,failed};
 }
-window.syncPendingSales=syncPendingSales;
+window.msSyncPendingSales=syncPendingSales;
+async function retrySaleSync(invoice){
+ const sale=sales.find(x=>x.invoice===invoice);
+ if(!sale)return alert('Transaksi tidak ditemukan.');
+ if(!['pending','retry'].includes(sale.cloudStatus))return alert('Transaksi ini sudah diterima Owner atau sudah tersinkron.');
+ sale.cloudStatus='retry';sale.cloudError=null;await save();
+ try{await syncSaleToCloud(sale);alert('Transaksi berhasil dikirim. Status: '+sale.cloudStatus)}
+ catch(e){sale.cloudStatus='pending';sale.cloudError=e.message;await save();alert('Belum berhasil dikirim: '+e.message)}
+ page('reports');
+}
+window.retrySaleSync=retrySaleSync;
+function saleSyncLabel(s){
+ if(s.cloudStatus==='synced')return '<span class="pill">Tersinkron</span>';
+ if(s.cloudStatus==='owner_received')return '<span class="pill">Diterima Owner · menunggu diproses</span>';
+ if(s.cloudStatus==='owner_processed')return '<span class="pill">Selesai diproses Owner</span>';
+ return '<span class="pill">Menunggu sinkronisasi</span>';
+}
 async function checkout(){
  if(!cart.length)return alert('Keranjang kosong');
  if(!window.msUser||!window.msProfile)return alert('Silakan login kembali sebelum transaksi.');
@@ -288,7 +307,7 @@ async function checkout(){
   const lineMax=Number(item.price||0)*Number(item.qty||0);
   if(Number(item.discount||0)<0||Number(item.discount||0)>lineMax)return alert('Diskon '+item.name+' tidak valid');
  }
- const total=subtotal-discount,cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+Date.now().toString().slice(-9);
+ const total=subtotal-discount,cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+(window.crypto?.randomUUID?window.crypto.randomUUID().replace(/-/g,'').toUpperCase():Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,12).toUpperCase());
  const discountPercent=subtotal?discount/subtotal*100:0;
  const sale={invoice,date:new Date().toLocaleString('id-ID'),dateKey:today(),items:cart.map(x=>{const lineSubtotal=Number(x.price||0)*Number(x.qty||0),itemDiscount=Math.min(lineSubtotal,Math.max(0,Number(x.discount||0)));return {id:x.id,name:x.name,sku:x.sku||'',qty:x.qty,price:x.price,cost:x.cost,discount:itemDiscount,discountPercent:lineSubtotal?itemDiscount/lineSubtotal*100:0,subtotal:lineSubtotal,lineTotal:lineSubtotal-itemDiscount}}),subtotal,discount,discountPercent,total,finalPrice:total,cost,payment:$('#payment').value,customer:$('#buyer').value,profit:total-discount*0+0-cost,cashierId:window.msUser.id,cashierName:window.msProfile.full_name,cloudStatus:'pending'};
  sale.profit=total-cost;
@@ -371,7 +390,7 @@ function financePage(){$('#app').innerHTML=head('Keuangan','<button onclick="add
 function addExpense(){let name=prompt('Nama biaya:');if(!name||!name.trim())return;let amount=+(prompt('Nominal biaya (Rp):')||0);if(amount<=0)return alert('Nominal harus lebih dari nol');expenses.push({id:String(Date.now()),name:name.trim(),amount,date:today()});save();page('finance')}
 function editExpense(i){let x=expenses[i];if(!x)return;let name=prompt('Ubah nama biaya:',x.name);if(name===null)return;if(!name.trim())return alert('Nama biaya tidak boleh kosong');let amount=+(prompt('Ubah nominal biaya (Rp):',String(x.amount))||0);if(amount<=0)return alert('Nominal harus lebih dari nol');let date=prompt('Ubah tanggal (YYYY-MM-DD):',x.date||today());if(date===null)return;x.name=name.trim();x.amount=amount;x.date=date.trim()||x.date;save();page('finance')}
 function deleteExpense(i){let x=expenses[i];if(!x)return;if(!confirm('Hapus biaya "'+x.name+'" sebesar '+money(x.amount)+'?'))return;expenses.splice(i,1);save();page('finance')}
-function reportsPage(){$('#app').innerHTML=head('Laporan & Ekspor')+'<div class="card"><h3>Ringkasan Penjualan</h3><div class="item"><span>Total transaksi</span><b>'+sales.length+'</b></div><div class="item"><span>Omzet</span><b>'+money(sum(sales,x=>x.total))+'</b></div><div class="item"><span>Estimasi laba bersih</span><b>'+money(sum(sales,x=>x.profit||0)-sum(expenses,x=>x.amount))+'</b></div></div><div class="card"><h3>Riwayat Transaksi</h3><p class="muted">Ketuk transaksi untuk melihat rincian produk, kode, jumlah, harga satuan, subtotal, diskon, dan total.</p>'+(sales.map((s,i)=>({s,i})).reverse().map(({s,i})=>'<button type="button" class="item" style="width:100%;text-align:left;background:transparent;color:inherit;box-shadow:none;border-radius:0" onclick="showSaleDetail('+i+')"><span style="flex:1"><strong>'+esc(s.invoice)+'</strong><div class="muted">'+esc(s.date)+' · '+esc(s.payment)+' · Kasir: '+esc(s.cashierName||'-')+'</div><div class="muted">'+(s.items||[]).length+' jenis produk · Diskon '+Number(s.discountPercent||0).toFixed(2)+'%</div></span><span class="right"><b>'+money(s.total)+'</b><div class="muted">Lihat detail ›</div></span></button>').join('')||'<div class="empty">Belum ada transaksi</div>')+'</div><div class="card"><h3>Unduh Data</h3><div class="actions"><button onclick="exportCSV(&quot;sales&quot;)">Penjualan CSV</button><button onclick="exportCSV(&quot;products&quot;)">Produk CSV</button><button onclick="exportCSV(&quot;expenses&quot;)">Biaya CSV</button></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><button onclick="backup()">Backup Semua Data (JSON)</button><label style="display:block;margin-top:12px">Pulihkan backup JSON</label><input type="file" accept=".json,application/json" onchange="restore(event)"></div><div class="card"><h3>Catatan</h3><p class="muted">Data tersimpan di perangkat ini. Lakukan backup berkala.</p></div>'}
+function reportsPage(){$('#app').innerHTML=head('Laporan & Ekspor')+'<div class="card"><h3>Ringkasan Penjualan</h3><div class="item"><span>Total transaksi</span><b>'+sales.length+'</b></div><div class="item"><span>Omzet</span><b>'+money(sum(sales,x=>x.total))+'</b></div><div class="item"><span>Estimasi laba bersih</span><b>'+money(sum(sales,x=>x.profit||0)-sum(expenses,x=>x.amount))+'</b></div></div><div class="card"><h3>Riwayat Transaksi</h3><p class="muted">Ketuk transaksi untuk melihat rincian produk, kode, jumlah, harga satuan, subtotal, diskon, dan total.</p>'+(sales.map((s,i)=>({s,i})).reverse().map(({s,i})=>'<button type="button" class="item" style="width:100%;text-align:left;background:transparent;color:inherit;box-shadow:none;border-radius:0" onclick="showSaleDetail('+i+')"><span style="flex:1"><strong>'+esc(s.invoice)+'</strong><div class="muted">'+esc(s.date)+' · '+esc(s.payment)+' · Kasir: '+esc(s.cashierName||'-')+'</div><div class="muted">'+(s.items||[]).length+' jenis produk · Diskon '+Number(s.discountPercent||0).toFixed(2)+'%</div><div>'+saleSyncLabel(s)+'</div>'+(s.cloudStatus==='pending'?'<button class="small secondary" onclick="event.stopPropagation();retrySaleSync(&quot;'+esc(s.invoice)+'&quot;)">Coba kirim ulang</button>':'')+'</span><span class="right"><b>'+money(s.total)+'</b><div class="muted">Lihat detail ›</div></span></button>').join('')||'<div class="empty">Belum ada transaksi</div>')+'</div><div class="card"><h3>Unduh Data</h3><div class="actions"><button onclick="exportCSV(&quot;sales&quot;)">Penjualan CSV</button><button onclick="exportCSV(&quot;products&quot;)">Produk CSV</button><button onclick="exportCSV(&quot;expenses&quot;)">Biaya CSV</button></div><hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><button onclick="backup()">Backup Semua Data (JSON)</button><label style="display:block;margin-top:12px">Pulihkan backup JSON</label><input type="file" accept=".json,application/json" onchange="restore(event)"></div><div class="card"><h3>Catatan</h3><p class="muted">Data tersimpan di perangkat ini. Lakukan backup berkala.</p></div>'}
 function showSaleDetail(index){
  const s=sales[index];if(!s)return;const items=s.items||[];
  let overlay=document.getElementById('saleDetailModal');if(overlay)overlay.remove();
