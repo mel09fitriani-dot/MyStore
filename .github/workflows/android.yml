@@ -27,6 +27,7 @@ jobs:
           supabase db push --password "$SUPABASE_DB_PASSWORD"
           supabase functions deploy bootstrap-owner --no-verify-jwt
           supabase functions deploy create-employee
+          supabase functions deploy manage-employee
   build:
     runs-on: ubuntu-latest
     steps:
