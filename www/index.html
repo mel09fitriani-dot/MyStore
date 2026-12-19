@@ -268,12 +268,12 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   if(!session){window.msUser=null;window.msProfile=null;showGate('');return}
   await window.msLocalDbPromise;
   let {data,error}=await client.from('profiles').select('id,store_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).maybeSingle();
-  if(!data && !error){
+  if(!error && (!data || data.role!=='owner' || !data.is_active)){
    const boot=await client.functions.invoke('bootstrap-owner',{body:{}});
    if(!boot.error){const retry=await client.from('profiles').select('id,store_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).maybeSingle();data=retry.data;error=retry.error}
-   else error=boot.error;
+   else if(!data){error=boot.error}
   }
-  if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil Owner belum aktif. Pastikan backend MyStore sudah terpasang dan akun ini adalah akun pertama. Detail: '+(error?.message||'profil tidak ditemukan'));return}
+  if(error||!data||!data.is_active){await client.auth.signOut();showGate('Profil akun belum aktif. Periksa konfigurasi Owner MyStore. Detail: '+(error?.message||'profil tidak ditemukan'));return}
   window.msUser=session.user;window.msProfile=data;
   if(data.role==='owner'&&window.Capacitor?.Plugins?.LocalStoreBridge?.startOwnerService){try{await window.Capacitor.Plugins.LocalStoreBridge.startOwnerService();console.info('MyStore LAN foreground service active')}catch(e){console.error('MyStore LAN service:',e)}}
   if(data.role==='employee'&&window.Capacitor?.Plugins?.LocalStoreBridge?.discoverOwner){try{const found=await window.Capacitor.Plugins.LocalStoreBridge.discoverOwner();window.msOwnerLan=await window.Capacitor.Plugins.LocalStoreBridge.checkOwnerHealth({host:found.host,port:found.port});await pairEmployeeWithOwner(session);console.info('MyStore Owner LAN paired:',window.msOwnerLan)}catch(e){window.msOwnerLan=null;console.warn('MyStore Owner LAN belum siap:',e.message)}}
