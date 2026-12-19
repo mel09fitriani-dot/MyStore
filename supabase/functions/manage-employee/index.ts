@@ -48,7 +48,7 @@ Deno.serve(async (req) => {
     if (!/^\+62[0-9]{8,13}$/.test(phone)) return json({ error: "Nomor HP Indonesia tidak valid." }, 400);
     updates.phone = phone;
     // Migrate existing phone-only accounts to internal email-password login.
-    authUpdates.email = "employee." + phone.replace(/\\D/g, "") + "@login.mystore.app";
+    authUpdates.email = "employee." + phone.replace(/\D/g, "") + "@login.mystore.app";
     authUpdates.email_confirm = true;
     authUpdates.user_metadata = { phone };
   }
