@@ -57,9 +57,12 @@ Deno.serve(async (req) => {
     return json({ error: "Nama wajib diisi, nomor HP Indonesia harus valid, password minimal 8 karakter." }, 400);
 
   const employee_code = "EMP-" + crypto.randomUUID().slice(0, 8).toUpperCase();
+  // Supabase Phone Auth may be disabled on projects. Use a deterministic,
+  // non-deliverable internal email identity while keeping the real phone in profiles.
+  const loginEmail = "employee." + phone.replace(/\\D/g, "") + "@login.mystore.app";
   const { data: created, error: createError } = await admin.auth.admin.createUser({
-    phone, password, phone_confirm: true,
-    user_metadata: { full_name, employee_code, store_id: owner.store_id },
+    email: loginEmail, email_confirm: true, password,
+    user_metadata: { full_name, employee_code, store_id: owner.store_id, phone },
   });
   if (createError || !created.user) return json({ error: createError?.message || "Gagal membuat akun Auth." }, 400);
 
