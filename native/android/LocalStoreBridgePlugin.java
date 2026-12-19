@@ -3,6 +3,7 @@ package id.mystore.retail;
 import android.content.Intent;
 import android.os.Build;
 import com.getcapacitor.*;
+import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "LocalStoreBridge")
 public class LocalStoreBridgePlugin extends Plugin {
