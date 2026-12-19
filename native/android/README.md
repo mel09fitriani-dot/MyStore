@@ -1,9 +1,14 @@
 # MyStore local LAN foundation
 
-This first native increment adds an Android foreground service and a small HTTP health endpoint on TCP port 18765.
+The Android Owner device runs a foreground service and advertises the local service over Android Network Service Discovery (NSD).
 
 - Capacitor plugin: `LocalStoreBridge.startOwnerService()` / `stopOwnerService()`
-- Health response: `GET http://<owner-phone-ip>:18765/health` (the current foundation responds to any request with a JSON readiness marker).
+- Discovery: employee devices search for `MyStore-Owner` on `_mystore._tcp.`.
+- Health endpoint: `GET http://<owner-phone-ip>:18765/health`.
+- The health endpoint returns service readiness only. Unsupported methods and paths return 404.
 - A persistent Android notification indicates that the local service is active.
+- Employee NSD discovery acquires a Wi-Fi multicast lock while searching, then releases it on success, timeout, or discovery failure.
 
-This is deliberately only the native service foundation. It does not yet publish/discover the Owner phone, expose catalog or transaction APIs, authenticate employee devices, or move operational data out of Supabase/local browser storage. Existing sync remains untouched until the complete LAN flow is implemented and tested.
+## Important scope boundary
+
+This is still the LAN transport foundation, not the completed owner-only data system. It does **not** yet provide catalog/snapshot APIs, authenticated employee pairing, transaction ingestion, durable offline queue delivery, or Owner-side stock commit/idempotency. Operational data remains in the existing app storage and sync flow. Do not remove the existing database or cloud sync until the replacement is implemented, migrated, and verified end-to-end.
