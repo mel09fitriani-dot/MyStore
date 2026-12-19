@@ -17,7 +17,19 @@ function localDbPutMany(entries){return new Promise((resolve,reject)=>{const tx=
 async function initLocalDatabase(){
  try{localDb=await openLocalDatabase();const marker=await localDbGet('_migration_v1');
   if(!marker){await localDbPutMany([...LOCAL_KEYS.map(k=>[k,read(k,[])]),['_migration_v1',{completedAt:new Date().toISOString(),source:'localStorage'}]]);localDbState='Database lokal aktif · data lama dimigrasikan'}
-  else{for(const k of LOCAL_KEYS){const value=await localDbGet(k);if(Array.isArray(value)){if(k==='products')products=value;if(k==='sales')sales=value;if(k==='customers')customers=value;if(k==='expenses')expenses=value;if(k==='moves')moves=value}}localDbState='Database lokal aktif'}
+  else{
+   const repaired=[];
+   for(const k of LOCAL_KEYS){
+    const dbValue=await localDbGet(k),localValue=read(k,[]);
+    const dbRows=Array.isArray(dbValue)?dbValue:[],localRows=Array.isArray(localValue)?localValue:[];
+    // Never let an empty/stale IndexedDB bucket erase a non-empty legacy localStorage dataset.
+    const value=localRows.length>dbRows.length?localRows:dbRows;
+    if(k==='products')products=value;if(k==='sales')sales=value;if(k==='customers')customers=value;if(k==='expenses')expenses=value;if(k==='moves')moves=value;
+    if(value!==dbValue)repaired.push([k,value]);
+   }
+   if(repaired.length)await localDbPutMany(repaired);
+   localDbState=repaired.length?'Database lokal aktif · data lama dipulihkan':'Database lokal aktif';
+  }
   window.msLocalDbReady=true;if(window.page)window.page(active||'home');
  }catch(e){localDbState='Mode kompatibilitas lokal · IndexedDB tidak tersedia';window.msLocalDbReady=false;console.error('MyStore local database:',e)}
  const status=document.getElementById('localDbStatus');if(status)status.textContent=localDbState;
