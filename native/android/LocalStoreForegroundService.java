@@ -153,13 +153,18 @@ public class LocalStoreForegroundService extends Service {
         if (profile == null || !"employee".equals(profile.optString("role")) || !profile.optBoolean("is_active", false)) {
           writeResponse(out, 403, "Forbidden", "{\"error\":\"active_employee_required\"}"); return;
         }
-        String deviceToken = UUID.randomUUID().toString() + UUID.randomUUID().toString();
+        String identity = profile.getString("id") + "|" + profile.getString("store_id");
+        android.content.SharedPreferences devices = getSharedPreferences("mystore_owner_devices", MODE_PRIVATE);
+        String deviceToken = null;
+        for (java.util.Map.Entry<String, ?> entry : devices.getAll().entrySet()) {
+          if (identity.equals(String.valueOf(entry.getValue()))) { deviceToken = entry.getKey(); break; }
+        }
+        if (deviceToken == null) deviceToken = UUID.randomUUID().toString() + UUID.randomUUID().toString();
         JSONObject paired = new JSONObject();
         paired.put("employee_id", profile.getString("id"));
         paired.put("store_id", profile.getString("store_id"));
         paired.put("device_token", deviceToken);
-        getSharedPreferences("mystore_owner_devices", MODE_PRIVATE).edit()
-          .putString(deviceToken, profile.getString("id") + "|" + profile.getString("store_id")).apply();
+        devices.edit().putString(deviceToken, identity).apply();
         writeResponse(out, 200, "OK", paired.toString()); return;
       }
 
