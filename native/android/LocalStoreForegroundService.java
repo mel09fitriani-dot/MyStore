@@ -125,6 +125,18 @@ public class LocalStoreForegroundService extends Service {
         health.put("stage", "employee-transactions"); health.put("port", PORT);
         writeResponse(out, 200, "OK", health.toString()); return;
       }
+      if ("GET".equals(method) && "/catalog".equals(path)) {
+        String deviceToken = authorization.startsWith("Bearer ") ? authorization.substring(7) : "";
+        String registered = getSharedPreferences("mystore_owner_devices", MODE_PRIVATE).getString(deviceToken, null);
+        if (registered == null || deviceToken.length() < 32) {
+          writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"invalid_device_token\\"}"); return;
+        }
+        String[] identity = registered.split("\\\\|", 2);
+        if (identity.length != 2) { writeResponse(out, 401, "Unauthorized", "{\\"error\\":\\"invalid_device_token\\"}"); return; }
+        JSONArray catalog = OwnerLedger.readCatalog(this, identity[1]);
+        JSONObject result = new JSONObject(); result.put("store_id", identity[1]); result.put("products", catalog);
+        writeResponse(out, 200, "OK", result.toString()); return;
+      }
       if (!"POST".equals(method) || (!"/pair".equals(path) && !"/transactions".equals(path))) {
         writeResponse(out, 404, "Not Found", "{\"error\":\"not_found\"}"); return;
       }
@@ -239,13 +251,43 @@ public class LocalStoreForegroundService extends Service {
     }
   }
 
-  private static class OwnerLedger extends SQLiteOpenHelper {
-    OwnerLedger(android.content.Context context) { super(context, "mystore_owner_ledger.db", null, 1); }
+  static class OwnerLedger extends SQLiteOpenHelper {
+    OwnerLedger(android.content.Context context) { super(context, "mystore_owner_ledger.db", null, 2); }
     @Override public void onCreate(SQLiteDatabase db) {
       db.execSQL("CREATE TABLE transactions (id INTEGER PRIMARY KEY AUTOINCREMENT, invoice TEXT NOT NULL UNIQUE, employee_id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, received_at INTEGER NOT NULL)");
       db.execSQL("CREATE INDEX transactions_store_received ON transactions(store_id, received_at)");
+      db.execSQL("CREATE TABLE products (id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(store_id,id))");
     }
-    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {}
+    @Override public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+      if (oldVersion < 2) db.execSQL("CREATE TABLE IF NOT EXISTS products (id TEXT NOT NULL, store_id TEXT NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(store_id,id))");
+    }
+    static void saveCatalog(android.content.Context context, String storeId, JSONArray products) {
+      SQLiteDatabase db = new OwnerLedger(context).getWritableDatabase();
+      db.beginTransaction();
+      try {
+        db.delete("products", "store_id=?", new String[]{storeId});
+        for (int i=0;i<products.length();i++) {
+          JSONObject product=products.optJSONObject(i); if(product==null) continue;
+          ContentValues values=new ContentValues(); values.put("id",product.optString("id")); values.put("store_id",storeId); values.put("payload",product.toString());
+          db.insertWithOnConflict("products",null,values,SQLiteDatabase.CONFLICT_REPLACE);
+        }
+        db.setTransactionSuccessful();
+      } finally { db.endTransaction(); }
+    }
+    static JSONArray readCatalog(android.content.Context context, String storeId) {
+      JSONArray result=new JSONArray();
+      try (android.database.Cursor cursor=new OwnerLedger(context).getReadableDatabase().query("products",new String[]{"payload"},"store_id=?",new String[]{storeId},null,null,"id")) {
+        while(cursor.moveToNext()) result.put(new JSONObject(cursor.getString(0)));
+      } catch(Exception e) { android.util.Log.e("MyStoreLAN","Read catalog failed",e); }
+      return result;
+    }
+    static JSONArray readTransactions(android.content.Context context, String storeId) {
+      JSONArray result=new JSONArray();
+      try (android.database.Cursor cursor=new OwnerLedger(context).getReadableDatabase().query("transactions",new String[]{"payload","received_at"},"store_id=?",new String[]{storeId},null,null,"received_at ASC")) {
+        while(cursor.moveToNext()) { JSONObject row=new JSONObject(); row.put("payload",new JSONObject(cursor.getString(0))); row.put("received_at",cursor.getLong(1)); result.put(row); }
+      } catch(Exception e) { android.util.Log.e("MyStoreLAN","Read transactions failed",e); }
+      return result;
+    }
   }
 
   private void writeResponse(OutputStream out, int code, String reason, String body) throws IOException {
