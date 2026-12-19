@@ -21,10 +21,31 @@ Deno.serve(async (req) => {
   if (authError || !user) return json({ error: "Unauthorized" }, 401);
 
   const admin = createClient(url, service);
-  const { data: owner, error: profileError } = await admin.from("profiles")
-    .select("id,store_id,role,is_active").eq("id", user.id).single();
-  if (profileError || !owner || owner.role !== "owner" || !owner.is_active)
-    return json({ error: "Hanya Owner aktif yang dapat membuat akun karyawan." }, 403);
+  let { data: owner, error: profileError } = await admin.from("profiles")
+    .select("id,store_id,role,is_active").eq("id", user.id).maybeSingle();
+
+  // Safe recovery: only the earliest Auth account can be promoted by the
+  // database RPC. The SQL function serializes bootstrap and refuses if a
+  // different active Owner already exists.
+  if (profileError || !owner || owner.role !== "owner" || !owner.is_active) {
+    const fullName = String(user.user_metadata?.full_name || user.user_metadata?.name || user.email?.split("@")[0] || "Owner").trim();
+    const { error: bootstrapError } = await admin.rpc("bootstrap_first_owner", {
+      p_user_id: user.id,
+      p_full_name: fullName,
+      p_store_name: "MyStore",
+    });
+    if (!bootstrapError) {
+      const retry = await admin.from("profiles")
+        .select("id,store_id,role,is_active").eq("id", user.id).maybeSingle();
+      owner = retry.data;
+      profileError = retry.error;
+    } else {
+      console.error("Owner bootstrap recovery failed:", bootstrapError.message);
+      return json({ error: "Profil Owner belum aktif. Aktivasi akun pertama gagal: " + bootstrapError.message }, 403);
+    }
+  }
+  if (profileError || !owner || owner.role !== "owner" || !owner.is_active || !owner.store_id)
+    return json({ error: "Profil Owner belum aktif atau belum terhubung ke toko. " + (profileError?.message || "Periksa profil akun pertama dan konfigurasi bootstrap.") }, 403);
 
   const body = await req.json().catch(() => ({}));
   const full_name = String(body.full_name || "").trim();
