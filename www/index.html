@@ -551,33 +551,40 @@ async function exportCSV(type){
   rows=[['MYSTORE - LAPORAN PENJUALAN'],['Nama Toko',storeName],['Cabang',branchName],['Tanggal Export',exportedAt],[],['RINGKASAN PENJUALAN'],['Indikator','Nilai'],['Total Transaksi',sales.length],['Omzet / Penjualan Bersih',revenue],['Total Diskon',discounts],['Total HPP',cost],['Laba Kotor',grossProfit],['Biaya Operasional',expenseTotal],['Estimasi Laba Bersih',grossProfit-expenseTotal],[],['DETAIL TRANSAKSI'],['Invoice','Tanggal','Pembayaran','Subtotal','Diskon','Total','HPP','Laba'],...sales.map(x=>[x.displayInvoice||x.invoice,x.date,x.payment,Number(x.subtotal||0),Number(x.discount||0),Number(x.total||0),Number(x.cost||0),Number(x.profit??(Number(x.total||0)-Number(x.cost||0)))])];
   filename='mystore-penjualan.xml';
  }
- // Excel 2003 SpreadsheetML: a real workbook XML, not HTML renamed as .xls.
- const xmlEsc=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&apos;');
- const width=Math.max(2,...rows.map(r=>r.length));
- const xmlRows=rows.map((row,i)=>{
-  if(!row.length)return '<Row/>';
-  if(row.length===1)return '<Row><Cell ss:MergeAcross="'+(width-1)+'" ss:StyleID="'+(i===0?'Title':'Section')+'"><Data ss:Type="String">'+xmlEsc(row[0])+'</Data></Cell></Row>';
-  const previous=rows[i-1]||[];
-  const header=previous.length===1&&/^(DETAIL|RINGKASAN)/.test(String(previous[0]||''));
-  return '<Row>'+Array.from({length:width},(_,j)=>{
-   const value=row[j]??'';
-   const numeric=typeof value==='number'&&Number.isFinite(value);
-   const style=header?'Header':(i<5?'Meta':(numeric?'Number':'Cell'));
-   return '<Cell ss:StyleID="'+style+'"><Data ss:Type="'+(numeric?'Number':'String')+'">'+xmlEsc(value)+'</Data></Cell>';
-  }).join('')+'</Row>';
- }).join('');
- const workbook='<?xml version="1.0" encoding="UTF-8"?><?mso-application progid="Excel.Sheet"?>'+
- '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet" xmlns:html="http://www.w3.org/TR/REC-html40">'+
- '<DocumentProperties xmlns="urn:schemas-microsoft-com:office:office"><Author>MyStore</Author><Created>'+new Date().toISOString()+'</Created></DocumentProperties>'+
- '<Styles><Style ss:ID="Default" ss:Name="Normal"><Alignment ss:Vertical="Center"/><Font ss:FontName="Arial" ss:Size="10"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1" ss:Color="#D8DEE8"/></Borders></Style>'+
- '<Style ss:ID="Title"><Font ss:Bold="1" ss:Size="16" ss:Color="#FFFFFF"/><Interior ss:Color="#24364B" ss:Pattern="Solid"/><Alignment ss:Vertical="Center"/></Style>'+
- '<Style ss:ID="Section"><Font ss:Bold="1" ss:Color="#24364B"/><Interior ss:Color="#E9EEF4" ss:Pattern="Solid"/></Style>'+
- '<Style ss:ID="Header"><Font ss:Bold="1" ss:Color="#24364B"/><Interior ss:Color="#DCE6F0" ss:Pattern="Solid"/><Alignment ss:WrapText="1"/></Style>'+
- '<Style ss:ID="Meta"><Interior ss:Color="#F7F9FB" ss:Pattern="Solid"/></Style>'+
- '<Style ss:ID="Cell"><Alignment ss:Vertical="Center" ss:WrapText="1"/></Style>'+
- '<Style ss:ID="Number"><NumberFormat ss:Format="#,##0.00;[Red]-#,##0.00"/><Alignment ss:Horizontal="Right"/></Style></Styles>'+
- '<Worksheet ss:Name="Laporan"><Table ss:ExpandedColumnCount="'+width+'" ss:ExpandedRowCount="'+rows.length+'" x:FullColumns="1" x:FullRows="1">'+xmlRows+'</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>1</SplitHorizontal><TopRowBottomPane>1</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet></Workbook>';
- try{await saveExportFile(filename,'application/vnd.ms-excel;charset=utf-8',workbook)}catch(e){alert('Unduh Excel gagal: '+(e.message||e))}
+ // Build a genuine Office Open XML .xlsx workbook using SheetJS.
+ try{
+  if(!window.XLSX){
+   if(!window.msXlsxLoader){
+    window.msXlsxLoader=new Promise((resolve,reject)=>{
+     const script=document.createElement('script');
+     script.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+     script.onload=()=>window.XLSX?resolve(window.XLSX):reject(new Error('Library Excel tidak tersedia.'));
+     script.onerror=()=>reject(new Error('Gagal memuat library Excel. Periksa koneksi internet.'));
+     document.head.appendChild(script);
+    });
+   }
+   await window.msXlsxLoader;
+  }
+  const sheet=XLSX.utils.aoa_to_sheet(rows);
+  sheet['!cols']=Array.from({length:Math.max(2,...rows.map(r=>r.length))},(_,col)=>({wch:Math.min(32,Math.max(12,...rows.map(r=>String(r[col]??'').length+2)))}));
+  sheet['!autofilter']={ref:XLSX.utils.encode_range({s:{r:rows.findIndex(r=>r.length>1&&/^(Invoice|SKU|Tanggal)/.test(String(r[0]||'')),c:0},e:{r:rows.length-1,c:Math.max(0,...rows.map(r=>r.length))-1}})};
+  const workbook=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(workbook,sheet,'Laporan');
+  const base64=XLSX.write(workbook,{bookType:'xlsx',type:'base64',compression:true});
+  filename=type==='products'?'mystore-produk.xlsx':(type==='expenses'?'mystore-biaya.xlsx':'mystore-penjualan.xlsx');
+  const bridge=window.Capacitor?.Plugins?.LocalStoreBridge;
+  if(bridge?.saveExportFile){
+   await bridge.saveExportFile({filename,mimeType:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',base64});
+   alert('File Excel berhasil disimpan di folder Download/MyStore: '+filename);
+  }else{
+   const binary=atob(base64),bytes=new Uint8Array(binary.length);
+   for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+   const url=URL.createObjectURL(new Blob([bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+   const a=document.createElement('a');a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();
+   setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+ }catch(e){alert('Export Excel gagal: '+(e.message||e))}
+
 }
 async function backup(){
  const data=JSON.stringify({products,sales,customers,expenses,moves,version:2},null,2);
