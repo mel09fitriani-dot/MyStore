@@ -299,7 +299,7 @@ function delProduct(id){if(!isStoreOwner())return alert('Hanya Owner yang dapat 
 let msQrLibraryPromise=null;
 const MYSTORE_QRIS_PAYLOAD="00020101021126570011ID.DANA.WWW011893600915300498165602090049816560303UMI51440014ID.CO.QRIS.WWW0215ID10264930031920303UMI5204561153033605802ID5910Hibatullah6010Kota Jambi6105361296304A2EE";
 function loadQrLibrary(){if(window.QRCode)return Promise.resolve();if(!msQrLibraryPromise)msQrLibraryPromise=new Promise((resolve,reject)=>{let sc=document.createElement('script');sc.src='https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';sc.onload=resolve;sc.onerror=()=>reject(new Error('Gagal memuat pembuat QR. Periksa internet.'));document.head.appendChild(sc)});return msQrLibraryPromise}
-async function renderPaymentInfo(){let method=$('#payment')?.value,box=$('#paymentInfo');if(!box)return;if(method==='QRIS'){box.style.display='block';box.innerHTML='<h3>Pembayaran QRIS</h3><p class="muted">Scan QR berikut menggunakan aplikasi pembayaran pelanggan.</p><div id="mystoreQrisCode" style="display:flex;justify-content:center;background:#fff;padding:12px;border-radius:12px"></div><p><b>Merchant: Hibatullah</b></p><p class="muted">Pastikan nominal pembayaran sesuai total transaksi di kasir.</p>';try{await loadQrLibrary();let node=document.getElementById('mystoreQrisCode');if(node){node.innerHTML='';new QRCode(node,{text:MYSTORE_QRIS_PAYLOAD,width:260,height:260,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M})}}catch(e){box.insertAdjacentHTML('beforeend','<p class="muted">QR tidak dapat dimuat: '+esc(e.message)+'</p>')}}else if(method==='Transfer'){box.style.display='block';box.innerHTML='<h3>Transfer Bank</h3><p class="muted">Silakan transfer ke nomor rekening berikut:</p><div style="font-size:26px;font-weight:800;letter-spacing:1px">4410019840</div><button type="button" class="secondary" onclick="GenUI.copy?GenUI.copy(\'4410019840\'):navigator.clipboard?.writeText(\'4410019840\')">Salin nomor rekening</button><p class="muted">Nama bank dan nama pemilik rekening belum dicantumkan.</p>'}else{box.style.display='none';box.innerHTML=''}}
+async function renderPaymentInfo(){let method=$('#payment')?.value,box=$('#paymentInfo');if(!box)return;if(!canUseSharedPaymentMethods()&&['QRIS','Transfer'].includes(method)){if($('#payment'))$('#payment').value='Tunai';method='Tunai'}if(method==='QRIS'){box.style.display='block';box.innerHTML='<h3>Pembayaran QRIS</h3><p class="muted">Scan QR berikut menggunakan aplikasi pembayaran pelanggan.</p><div id="mystoreQrisCode" style="display:flex;justify-content:center;background:#fff;padding:12px;border-radius:12px"></div><p><b>Merchant: Hibatullah</b></p><p class="muted">Pastikan nominal pembayaran sesuai total transaksi di kasir.</p>';try{await loadQrLibrary();let node=document.getElementById('mystoreQrisCode');if(node){node.innerHTML='';new QRCode(node,{text:MYSTORE_QRIS_PAYLOAD,width:260,height:260,colorDark:'#000000',colorLight:'#ffffff',correctLevel:QRCode.CorrectLevel.M})}}catch(e){box.insertAdjacentHTML('beforeend','<p class="muted">QR tidak dapat dimuat: '+esc(e.message)+'</p>')}}else if(method==='Transfer'){box.style.display='block';box.innerHTML='<h3>Transfer Bank</h3><p class="muted">Silakan transfer ke nomor rekening berikut:</p><div style="font-size:26px;font-weight:800;letter-spacing:1px">4410019840</div><button type="button" class="secondary" onclick="GenUI.copy?GenUI.copy(\'4410019840\'):navigator.clipboard?.writeText(\'4410019840\')">Salin nomor rekening</button><p class="muted">Nama bank dan nama pemilik rekening belum dicantumkan.</p>'}else{box.style.display='none';box.innerHTML=''}}
 function renderPosProductList(q=''){
  const box=$('#posProductList');if(!box)return;
  const visible=products.filter(x=>(x.name+' '+x.sku).toLowerCase().includes(String(q).toLowerCase()));
@@ -336,6 +336,7 @@ function confirmCartDiscount(id){
  const total=document.getElementById('posTotal');if(total)total.textContent=money(cartGrandTotal());
  const summary=document.getElementById('cartDiscountSummary');if(summary)summary.textContent='Total diskon produk: '+money(cartDiscountTotal());
 }
+function canUseSharedPaymentMethods(){return String(window.msUser?.email||'').trim().toLowerCase()==='mel09fitriani@gmail.com'}
 function posPage(){
  let q=($('#qpos')?.value||'').toLowerCase(),subtotal=cartSubtotal(),discount=cartDiscountTotal(),total=cartGrandTotal();
  const cartHtml=cart.map(x=>{
@@ -350,7 +351,7 @@ function posPage(){
   <div id="itemDiscountResult-${id}">${confirmed?'<div style="padding:9px;background:#edf7f1;border-radius:8px;margin-top:8px"><div class="muted">Harga jual final per unit · '+Number((lineSubtotal?lineDiscount/lineSubtotal*100:0).toFixed(2))+'% diskon</div><b style="font-size:17px;color:#23845b">'+money(lineSubtotal-lineDiscount)+'</b></div>':'<div class="muted">Masukkan harga jual final atau diskon, lalu tekan OK.</div>'}</div>
   </div><div class="actions"><button class="small secondary" onclick="qtyCart('${id}',-1)">−</button><b>${qty}</b><button class="small secondary" onclick="qtyCart('${id}',1)">+</button></div></div>`;
  }).join('')||'<div class="empty">Keranjang masih kosong</div>';
- $('#app').innerHTML=head('Kasir / POS')+'<div class="actions"><input id="qpos" placeholder="Cari produk atau scan barcode..." oninput="filterPosProducts(this.value)" value="'+esc(q)+'" style="flex:1;min-width:0"><button type="button" class="secondary" onclick="startBarcodeScan(\'qpos\')">Scan kamera</button></div><div class="card"><h3>Pilih Produk</h3><div id="posProductList"></div></div><div class="card"><h3>Keranjang ('+cart.length+' item)</h3>'+cartHtml+'<div class="card"><h3>Ringkasan Pembayaran</h3><div class="item"><span>Subtotal</span><b>'+money(subtotal)+'</b></div><div class="item"><span id="cartDiscountSummary">Total diskon produk: '+money(discount)+'</span><b>- '+money(discount)+'</b></div><div class="item"><b>Total pembayaran</b><span id="posTotal" class="total">'+money(total)+'</span></div><p class="muted">Isi harga jual final per produk. Diskon persentase dan nominal dihitung otomatis. Tekan OK pada setiap produk untuk menetapkan harga di nota.</p></div><div class="formgrid"><div><label>Pelanggan</label><select id="buyer"><option value="">Pelanggan umum</option>'+customers.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></div><div><label>Metode pembayaran</label><select id="payment" onchange="renderPaymentInfo()"><option>Tunai</option><option>Transfer</option><option>QRIS</option><option>Debit</option></select></div></div><div id="paymentInfo" class="card" style="display:none"></div><button onclick="checkout()">Proses Pembayaran</button></div>';
+ $('#app').innerHTML=head('Kasir / POS')+'<div class="actions"><input id="qpos" placeholder="Cari produk atau scan barcode..." oninput="filterPosProducts(this.value)" value="'+esc(q)+'" style="flex:1;min-width:0"><button type="button" class="secondary" onclick="startBarcodeScan(\'qpos\')">Scan kamera</button></div><div class="card"><h3>Pilih Produk</h3><div id="posProductList"></div></div><div class="card"><h3>Keranjang ('+cart.length+' item)</h3>'+cartHtml+'<div class="card"><h3>Ringkasan Pembayaran</h3><div class="item"><span>Subtotal</span><b>'+money(subtotal)+'</b></div><div class="item"><span id="cartDiscountSummary">Total diskon produk: '+money(discount)+'</span><b>- '+money(discount)+'</b></div><div class="item"><b>Total pembayaran</b><span id="posTotal" class="total">'+money(total)+'</span></div><p class="muted">Isi harga jual final per produk. Diskon persentase dan nominal dihitung otomatis. Tekan OK pada setiap produk untuk menetapkan harga di nota.</p></div><div class="formgrid"><div><label>Pelanggan</label><select id="buyer"><option value="">Pelanggan umum</option>'+customers.map(x=>'<option value="'+x.id+'">'+esc(x.name)+'</option>').join('')+'</select></div><div><label>Metode pembayaran</label><select id="payment" onchange="renderPaymentInfo()"><option>Tunai</option>'+ (canUseSharedPaymentMethods()?'<option>Transfer</option><option>QRIS</option>':'') +'<option>Debit</option></select></div></div><div id="paymentInfo" class="card" style="display:none"></div><button onclick="checkout()">Proses Pembayaran</button></div>';
  renderPosProductList(q)
 }
 function addCart(id){
@@ -541,18 +542,18 @@ async function exportCSV(type){
    ['MYSTORE - LAPORAN PRODUK'],['Nama Toko',storeName],['Cabang',branchName],['Tanggal Export',exportedAt],[],
    ['RINGKASAN PRODUK'],['Indikator','Nilai'],['Jumlah Produk',products.length],['Total Unit Stok',stockUnits],['Nilai Modal Stok',stockValue],[],
    ['DETAIL PRODUK'],['SKU','Nama','Kategori','Modal','Harga Jual','Stok','Ukuran','Warna'],
-   ...products.map(x=>[x.sku,x.name,x.category,x.cost,x.price,x.stock,x.size,x.color])
+   ...products.map(x=>[x.sku,x.name,x.category,Number(x.cost||0),Number(x.price||0),Number(x.stock||0),x.size,x.color])
   ];
-  filename='mystore-produk.csv';
+  filename='mystore-produk.xls';
  }else if(type==='expenses'){
   const totalExpenses=sum(expenses,x=>Number(x.amount||0));
   rows=[
    ['MYSTORE - LAPORAN BIAYA'],['Nama Toko',storeName],['Cabang',branchName],['Tanggal Export',exportedAt],[],
    ['RINGKASAN BIAYA'],['Indikator','Nilai'],['Jumlah Catatan Biaya',expenses.length],['Total Biaya Operasional',totalExpenses],[],
    ['DETAIL BIAYA'],['Tanggal','Nama Biaya','Nominal'],
-   ...expenses.map(x=>[x.date,x.name,x.amount])
+   ...expenses.map(x=>[x.date,x.name,Number(x.amount||0)])
   ];
-  filename='mystore-biaya.csv';
+  filename='mystore-biaya.xls';
  }else{
   const revenue=sum(sales,x=>Number(x.total||0));
   const discounts=sum(sales,x=>Number(x.discount||0));
@@ -566,14 +567,32 @@ async function exportCSV(type){
    ['Total HPP',cost],['Laba Kotor',grossProfit],['Biaya Operasional',expenseTotal],
    ['Estimasi Laba Bersih',grossProfit-expenseTotal],[],
    ['DETAIL TRANSAKSI'],['Invoice','Tanggal','Pembayaran','Subtotal','Diskon','Total','HPP','Laba'],
-   ...sales.map(x=>[x.displayInvoice||x.invoice,x.date,x.payment,x.subtotal,x.discount,x.total,x.cost,x.profit])
+   ...sales.map(x=>[x.displayInvoice||x.invoice,x.date,x.payment,Number(x.subtotal||0),Number(x.discount||0),Number(x.total||0),Number(x.cost||0),Number(x.profit??(Number(x.total||0)-Number(x.cost||0)))])
   ];
-  filename='mystore-penjualan.csv';
+  filename='mystore-penjualan.xls';
  }
- // Excel on Indonesian locale commonly expects semicolon separators.
- // The sep directive makes Excel split fields into real columns on open.
- const csv='\uFEFFsep=;\r\n'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
- try{await saveExportFile(filename,'text/csv;charset=utf-8',csv)}catch(e){alert('Unduh CSV gagal: '+(e.message||e))}
+ // HTML workbook: Excel and mobile spreadsheet apps open this as a real multi-column table.
+ const columnCount=Math.max(2,...rows.map(r=>r.length));
+ const escCell=v=>String(v??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+ const html='<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Type" content="text/html; charset=utf-8"><style>'+
+ 'body{font-family:Arial,sans-serif;color:#202b3c}table{border-collapse:collapse;min-width:720px}td,th{border:1px solid #cbd5e1;padding:8px 10px;mso-number-format:"General"}'+
+ '.title{font-size:18pt;font-weight:bold;background:#24364b;color:#fff}.section{font-weight:bold;background:#e9eef4;color:#24364b}.header{font-weight:bold;background:#dce6f0;color:#24364b}.meta{background:#f7f9fb}.number{text-align:right;mso-number-format:"\\#\\,##0"}'+
+ '</style></head><body><table>';
+ const tableRows=rows.map((row,i)=>{
+  if(!row.length)return '<tr><td colspan="'+columnCount+'">&nbsp;</td></tr>';
+  const single=row.length===1;
+  const previous=rows[i-1]||[];
+  const sectionHeader=single;
+  const isHeader=previous.length===1&&/^(DETAIL|RINGKASAN)/.test(String(previous[0]||''));
+  if(single)return '<tr><td class="'+(i===0?'title':'section')+'" colspan="'+columnCount+'">'+escCell(row[0])+'</td></tr>';
+  return '<tr>'+Array.from({length:columnCount},(_,j)=>{
+   const v=row[j]??'';
+   const cls=isHeader?'header':(i<5?'meta':(typeof v==='number'?'number':''));
+   return '<td class="'+cls+'">'+escCell(v)+'</td>';
+  }).join('')+'</tr>';
+ }).join('');
+ const workbook=html+tableRows+'</table></body></html>';
+ try{await saveExportFile(filename,'application/vnd.ms-excel;charset=utf-8',workbook)}catch(e){alert('Unduh Excel gagal: '+(e.message||e))}
 }
 async function backup(){
  const data=JSON.stringify({products,sales,customers,expenses,moves,version:2},null,2);
