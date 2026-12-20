@@ -1,0 +1,1 @@
+-- Release marker: includes the permanent branch deletion UI and local database cleanup.
