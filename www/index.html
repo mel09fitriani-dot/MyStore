@@ -576,7 +576,7 @@ async function exportCSV(type){
  '<Style ss:ID="Meta"><Interior ss:Color="#F7F9FB" ss:Pattern="Solid"/></Style>'+
  '<Style ss:ID="Cell"><Alignment ss:Vertical="Center" ss:WrapText="1"/></Style>'+
  '<Style ss:ID="Number"><NumberFormat ss:Format="#,##0.00;[Red]-#,##0.00"/><Alignment ss:Horizontal="Right"/></Style></Styles>'+
- '<Worksheet ss:Name="Laporan"><Table ss:ExpandedColumnCount="'+width+'" ss:ExpandedRowCount="'+rows.length+'" x:FullColumns="1" x:FullRows="1">'+xmlRows+'</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal="1"/><TopRowBottomPane="1"/><ActivePane>2</ActivePane></WorksheetOptions></Worksheet></Workbook>';
+ '<Worksheet ss:Name="Laporan"><Table ss:ExpandedColumnCount="'+width+'" ss:ExpandedRowCount="'+rows.length+'" x:FullColumns="1" x:FullRows="1">'+xmlRows+'</Table><WorksheetOptions xmlns="urn:schemas-microsoft-com:office:excel"><FreezePanes/><FrozenNoSplit/><SplitHorizontal>1</SplitHorizontal><TopRowBottomPane>1</TopRowBottomPane><ActivePane>2</ActivePane></WorksheetOptions></Worksheet></Workbook>';
  try{await saveExportFile(filename,'application/vnd.ms-excel;charset=utf-8',workbook)}catch(e){alert('Unduh Excel gagal: '+(e.message||e))}
 }
 async function backup(){
