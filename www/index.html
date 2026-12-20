@@ -655,22 +655,47 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   }catch(err){btn.disabled=false;msg.textContent='Login gagal: '+(err.message||String(err))}
  });
  window.showBranchCreate=async()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');const name=prompt('Nama cabang baru:');if(name===null)return;if(!name.trim())return alert('Nama cabang wajib diisi.');const {data,error}=await client.rpc('create_store_branch',{p_name:name.trim(),p_code:''});if(error)return alert('Gagal membuat cabang: '+error.message);try{await loadBranches(window.msProfile);const created=(window.msBranches||[]).find(b=>b.id===data?.id)|| (window.msBranches||[]).find(b=>b.name===name.trim());if(!created)throw new Error('Cabang tersimpan, tetapi tidak ditemukan saat memuat ulang daftar cabang.');localStorage.setItem('ms_active_branch_'+window.msProfile.store_id,created.id);const sessionResult=await client.auth.getSession();if(sessionResult.data?.session)await enter(sessionResult.data.session);alert('Cabang berhasil dibuat dan diaktifkan: '+created.name+'. Data cabang baru masih kosong.');}catch(e){alert('Cabang mungkin sudah tersimpan, tetapi gagal memuat ulang pilihan cabang: '+e.message)}};
+ async function deleteBranchLocalData(branchId){
+  await localDbWriteQueue;
+  if(localDb){
+   await new Promise((resolve,reject)=>{
+    const tx=localDb.transaction('records','readwrite');
+    const store=tx.objectStore('records');
+    const req=store.openCursor();
+    req.onsuccess=()=>{
+     const cursor=req.result;
+     if(!cursor)return;
+     if(String(cursor.key).startsWith('branch_'+branchId+'_'))cursor.delete();
+     cursor.continue();
+    };
+    req.onerror=()=>reject(req.error);
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error||new Error('Gagal menghapus database cabang dari IndexedDB.'));
+    tx.onabort=()=>reject(tx.error||new Error('Penghapusan database cabang dibatalkan.'));
+   });
+  }
+  const prefix='ms_branch_'+branchId+'_';
+  const remove=[];
+  for(let i=0;i<localStorage.length;i++){
+   const key=localStorage.key(i);
+   if(key&&key.startsWith(prefix))remove.push(key);
+  }
+  remove.forEach(key=>localStorage.removeItem(key));
+ }
  window.manageBranches=async()=>{
   if(window.msProfile?.role!=='owner')return alert('Hanya Owner yang dapat mengelola cabang.');
   const branches=window.msBranches||[];
   if(branches.length<=1)return alert('Minimal harus ada satu cabang aktif.');
   const menu=branches.map((b,i)=>(i+1)+'. '+b.name+(b.code==='MAIN'?' (Cabang utama)':'')).join('\n');
-  const choice=prompt('KELOLA CABANG\nPilih nomor cabang yang ingin dinonaktifkan:\n'+menu+'\n\nCabang utama tidak dapat dihapus. Karyawan yang masih ditempatkan di cabang harus dipindahkan terlebih dahulu.','');
+  const choice=prompt('HAPUS CABANG PERMANEN\nPilih nomor cabang yang akan dihapus:\n'+menu+'\n\nPusat Store tidak dapat dihapus. Seluruh data cabang dan akun karyawan di cabang tersebut akan dihapus permanen.','');
   if(choice===null||!choice.trim())return;
   const branch=branches[Number(choice)-1];
   if(!branch)return alert('Nomor cabang tidak valid.');
   if(branch.code==='MAIN'||branch.name.toLowerCase()==='pusat store')return alert('Pusat Store adalah cabang utama dan tidak dapat dihapus.');
-  const {data:employees,error:employeeError}=await client.from('profiles').select('id,full_name').eq('store_id',window.msProfile.store_id).eq('branch_id',branch.id).eq('role','employee');
-  if(employeeError)return alert('Gagal memeriksa karyawan cabang: '+employeeError.message);
-  if((employees||[]).length)return alert('Cabang masih memiliki '+employees.length+' karyawan aktif. Pindahkan karyawan ke cabang lain terlebih dahulu.');
   const fallback=branches.find(b=>b.id!==branch.id);
-  if(!fallback)return alert('Tidak ada cabang lain untuk menggantikan cabang ini.');
-  if(!confirm('Nonaktifkan cabang "'+branch.name+'"? Cabang tidak akan muncul di pilihan, tetapi data lokal lama tidak dihapus.'))return;
+  if(!fallback)return alert('Minimal satu cabang aktif harus tersisa.');
+  const warning='KONFIRMASI HAPUS PERMANEN\n\nCabang: '+branch.name+'\n\nYang akan dihapus: seluruh produk, stok, transaksi, pelanggan, biaya, mutasi, data lokal cabang, serta seluruh akun dan akses login karyawan yang ditempatkan di cabang ini.\n\nData cabang lain dan Pusat Store tidak akan dihapus.\n\nTindakan ini TIDAK DAPAT DIBATALKAN. Lanjutkan?';
+  if(!confirm(warning))return;
   try{
    if(msActiveBranchId===branch.id){
     await save();
@@ -678,9 +703,10 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
     window.msProfile.branch_id=fallback.id;
     localStorage.setItem('ms_active_branch_'+window.msProfile.store_id,fallback.id);
    }
-   const {data,error}=await client.rpc('delete_store_branch',{p_branch_id:branch.id});
-   if(error)throw error;
-   if(data===false)throw new Error('Cabang tidak dapat dinonaktifkan.');
+   const {data,error}=await client.functions.invoke('delete-branch',{body:{branch_id:branch.id,fallback_branch_id:fallback.id}});
+   if(error||data?.error)throw new Error(error?.message||data?.error||'Server gagal menghapus cabang.');
+   if(!data?.success)throw new Error('Server tidak mengonfirmasi penghapusan cabang.');
+   await deleteBranchLocalData(branch.id);
    await loadBranches(window.msProfile);
    if(!window.msBranches.some(b=>b.id===msActiveBranchId)){
     await activateBranchData(fallback.id);
@@ -690,9 +716,11 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
    await publishOwnerCatalog();
    const sessionResult=await client.auth.getSession();
    if(sessionResult.data?.session)await enter(sessionResult.data.session);
-   alert('Cabang "'+branch.name+'" berhasil dinonaktifkan. Data lokal lama tetap tersimpan dan tidak dihapus.');
-  }catch(e){alert('Gagal menghapus cabang: '+(e.message||e))}
+   const cleanup=data.auth_cleanup_errors?.length?'\nPerhatian: ada '+data.auth_cleanup_errors.length+' akun login yang perlu pembersihan manual.':'';
+   alert('Cabang '+branch.name+' berhasil dihapus PERMANEN.\nDatabase lokal cabang dan '+(data.deleted_employee_accounts||0)+' akun karyawan ikut dihapus.'+cleanup);
+  }catch(e){alert('Penghapusan cabang gagal: '+(e.message||e))}
  };
+
  window.editOwnerProfile=async()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');const current=window.msProfile.full_name||'';const name=prompt('Nama tampilan Owner:',current);if(name===null)return;if(!name.trim())return alert('Nama Owner tidak boleh kosong.');const {data,error}=await client.functions.invoke('manage-owner',{body:{full_name:name.trim()}});if(error||data?.error)return alert('Gagal mengubah nama Owner: '+(error?.message||data.error));window.msProfile.full_name=data.full_name;const sessionResult=await client.auth.getSession();if(sessionResult.data?.session)await enter(sessionResult.data.session);alert('Nama Owner berhasil diperbarui.');};
  window.showEmployeeCreate=()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');let box=document.createElement('div');box.id='msEmployeeModal';box.style='position:fixed;inset:0;z-index:999;background:#0009;display:flex;align-items:center;justify-content:center;padding:18px';box.innerHTML='<div class="card" style="width:100%;max-width:420px"><h3>Buat Akun Karyawan</h3><label>Nama Karyawan</label><input id="msEmpName" placeholder="Nama lengkap"><label>Nomor HP (+62 atau 08)</label><input id="msEmpPhone" inputmode="tel" placeholder="08xxxxxxxxxx"><label>Cabang Penempatan</label><select id="msEmpBranch">'+(window.msBranches||[]).map(b=>'<option value="'+esc(b.id)+'" '+(b.id===msActiveBranchId?'selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select><label>Password awal</label><input id="msEmpPassword" type="password" minlength="8" placeholder="Minimal 8 karakter"><div id="msEmpMsg" class="muted"></div><div class="actions"><button id="msEmpCreate" onclick="createEmployeeAccount()">Buat Akun</button><button class="secondary" onclick="document.getElementById(\'msEmployeeModal\').remove()">Batal</button></div></div>';document.body.appendChild(box)}; window.createEmployeeAccount=async()=>{
  let name=document.getElementById('msEmpName').value.trim(),phone=document.getElementById('msEmpPhone').value.trim(),password=document.getElementById('msEmpPassword').value,msg=document.getElementById('msEmpMsg'),btn=document.getElementById('msEmpCreate'),branchId=document.getElementById('msEmpBranch')?.value||msActiveBranchId||window.msProfile?.branch_id;
