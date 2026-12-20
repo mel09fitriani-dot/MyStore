@@ -154,14 +154,16 @@ async function refreshOwnerDatabase(){
  try{
   await localDbWriteQueue;
   if(window.msProfile?.role==='owner'){
+   const branchId=msActiveBranchId||window.msProfile.branch_id;
+   if(!branchId)throw new Error('Cabang aktif tidak ditemukan. Data tidak diubah.');
    const result=await syncOwnerLanTransactions();
-   for(const key of LOCAL_KEYS){
-    const value=await localDbGet(key);
-    if(Array.isArray(value)){if(key==='products')products=value;else if(key==='sales')sales=value;else if(key==='customers')customers=value;else if(key==='expenses')expenses=value;else if(key==='moves')moves=value}
-   }
+   // Reload only this branch's own IndexedDB namespace. Reading the legacy
+   // unscoped keys here used to replace the visible branch arrays with [].
+   await localDbWriteQueue;
+   await activateBranchData(branchId);
    await publishOwnerCatalog();
    page(active||'home');
-   alert('Database Owner berhasil dimuat ulang.'+(result.received?' Transaksi baru diproses: '+result.received: ''));
+   alert('Database '+((window.msBranches||[]).find(b=>b.id===branchId)?.name||'cabang aktif')+' berhasil dimuat ulang.'+(result.received?' Transaksi baru diproses: '+result.received: ''));
   }else if(window.msProfile?.role==='employee'){
    const ok=await pullOwnerCatalog();
    if(!ok)throw new Error('Katalog Owner belum berhasil diperbarui. Pastikan HP Owner aktif di Wi-Fi yang sama.');
@@ -528,11 +530,49 @@ async function saveExportFile(filename,mimeType,content){
  setTimeout(()=>URL.revokeObjectURL(url),30000);
 }
 async function exportCSV(type){
- let rows,filename;
- if(type==='products'){rows=[['SKU','Nama','Kategori','Modal','Jual','Stok','Ukuran','Warna'],...products.map(x=>[x.sku,x.name,x.category,x.cost,x.price,x.stock,x.size,x.color])];filename='mystore-produk.csv'}
- else if(type==='expenses'){rows=[['Tanggal','Biaya','Nominal'],...expenses.map(x=>[x.date,x.name,x.amount])];filename='mystore-biaya.csv'}
- else{rows=[['Invoice','Tanggal','Pembayaran','Subtotal','Diskon','Total','HPP','Laba'],...sales.map(x=>[x.displayInvoice||x.invoice,x.date,x.payment,x.subtotal,x.discount,x.total,x.cost,x.profit])];filename='mystore-penjualan.csv'}
- const csv='\uFEFF'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(',')).join('\r\n');
+ const branchName=(window.msBranches||[]).find(b=>b.id===msActiveBranchId)?.name||'Pusat Store';
+ const storeName=window.msUser?.user_metadata?.store_name||'MyStore';
+ const exportedAt=new Date().toLocaleString('id-ID');
+ let rows=[],filename='';
+ if(type==='products'){
+  const stockUnits=sum(products,x=>Number(x.stock||0));
+  const stockValue=sum(products,x=>Number(x.stock||0)*Number(x.cost||0));
+  rows=[
+   ['MYSTORE - LAPORAN PRODUK'],['Nama Toko',storeName],['Cabang',branchName],['Tanggal Export',exportedAt],[],
+   ['RINGKASAN PRODUK'],['Indikator','Nilai'],['Jumlah Produk',products.length],['Total Unit Stok',stockUnits],['Nilai Modal Stok',stockValue],[],
+   ['DETAIL PRODUK'],['SKU','Nama','Kategori','Modal','Harga Jual','Stok','Ukuran','Warna'],
+   ...products.map(x=>[x.sku,x.name,x.category,x.cost,x.price,x.stock,x.size,x.color])
+  ];
+  filename='mystore-produk.csv';
+ }else if(type==='expenses'){
+  const totalExpenses=sum(expenses,x=>Number(x.amount||0));
+  rows=[
+   ['MYSTORE - LAPORAN BIAYA'],['Nama Toko',storeName],['Cabang',branchName],['Tanggal Export',exportedAt],[],
+   ['RINGKASAN BIAYA'],['Indikator','Nilai'],['Jumlah Catatan Biaya',expenses.length],['Total Biaya Operasional',totalExpenses],[],
+   ['DETAIL BIAYA'],['Tanggal','Nama Biaya','Nominal'],
+   ...expenses.map(x=>[x.date,x.name,x.amount])
+  ];
+  filename='mystore-biaya.csv';
+ }else{
+  const revenue=sum(sales,x=>Number(x.total||0));
+  const discounts=sum(sales,x=>Number(x.discount||0));
+  const cost=sum(sales,x=>Number(x.cost||0));
+  const grossProfit=sum(sales,x=>Number(x.profit??(Number(x.total||0)-Number(x.cost||0))));
+  const expenseTotal=sum(expenses,x=>Number(x.amount||0));
+  rows=[
+   ['MYSTORE - LAPORAN PENJUALAN'],['Nama Toko',storeName],['Cabang',branchName],['Tanggal Export',exportedAt],[],
+   ['RINGKASAN PENJUALAN'],['Indikator','Nilai'],
+   ['Total Transaksi',sales.length],['Omzet / Penjualan Bersih',revenue],['Total Diskon',discounts],
+   ['Total HPP',cost],['Laba Kotor',grossProfit],['Biaya Operasional',expenseTotal],
+   ['Estimasi Laba Bersih',grossProfit-expenseTotal],[],
+   ['DETAIL TRANSAKSI'],['Invoice','Tanggal','Pembayaran','Subtotal','Diskon','Total','HPP','Laba'],
+   ...sales.map(x=>[x.displayInvoice||x.invoice,x.date,x.payment,x.subtotal,x.discount,x.total,x.cost,x.profit])
+  ];
+  filename='mystore-penjualan.csv';
+ }
+ // Excel on Indonesian locale commonly expects semicolon separators.
+ // The sep directive makes Excel split fields into real columns on open.
+ const csv='\uFEFFsep=;\r\n'+rows.map(r=>r.map(v=>'"'+String(v??'').replace(/"/g,'""')+'"').join(';')).join('\r\n');
  try{await saveExportFile(filename,'text/csv;charset=utf-8',csv)}catch(e){alert('Unduh CSV gagal: '+(e.message||e))}
 }
 async function backup(){
@@ -542,7 +582,7 @@ async function backup(){
 function restore(e){let f=e.target.files[0];if(!f)return;let r=new FileReader();r.onload=()=>{try{let d=JSON.parse(r.result);if(!confirm('Pulihkan data? Data saat ini akan diganti.'))return;products=d.products||[];sales=d.sales||[];customers=d.customers||[];expenses=d.expenses||[];moves=d.moves||[];save();alert('Backup berhasil dipulihkan');page('home')}catch{alert('File backup tidak valid')}};r.readAsText(f)}
 page('home');
 initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLocalDb(window.msLocalDbReady)});
-</script></main><div id="authGate"><div class="authbox"><h2>MyStore</h2><p class="muted">Satu aplikasi untuk banyak toko. Data operasional tersimpan di perangkat Owner.</p><div class="actions"><button type="button" id="showLoginBtn" class="secondary" onclick="setAuthMode('login')">Masuk</button><button type="button" id="showRegisterBtn" class="secondary" onclick="setAuthMode('register')">Daftar Owner</button></div><form id="loginForm"><label>Email Owner / Nomor HP Karyawan</label><input id="loginEmail" type="text" inputmode="email" autocomplete="username" required placeholder="Email Owner atau 08xxxxxxxxxx"><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Password akun"><button id="loginBtn" type="submit">Masuk</button></form><form id="registerForm" style="display:none"><label>Nama Owner</label><input id="regFullName" required maxlength="100" placeholder="Nama lengkap"><label>Email Owner</label><input id="regEmail" type="email" autocomplete="email" required placeholder="nama@email.com"><label>Password (minimal 8 karakter)</label><input id="regPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Buat password"><label>Nama Toko</label><input id="regStoreName" required maxlength="100" placeholder="Contoh: HARAZA"><label>Cabang Pertama</label><input id="regBranchName" required maxlength="100" value="Cabang Utama"><button id="registerBtn" type="submit">Daftarkan Toko</button></form><div id="authMsg"></div></div></div>
+</script></main><div id="authGate"><div class="authbox"><h2>MyStore</h2><p class="muted">Satu aplikasi untuk banyak toko. Data operasional tersimpan di perangkat Owner.</p><div class="actions"><button type="button" id="showLoginBtn" class="secondary" onclick="setAuthMode('login')">Masuk</button><button type="button" id="showRegisterBtn" class="secondary" onclick="setAuthMode('register')">Daftar Owner</button></div><form id="loginForm"><label>Email Owner / Nomor HP Karyawan</label><input id="loginEmail" type="text" inputmode="email" autocomplete="username" required placeholder="Email Owner atau 08xxxxxxxxxx"><label>Password</label><input id="loginPassword" type="password" autocomplete="current-password" required placeholder="Password akun"><button id="loginBtn" type="submit">Masuk</button><button type="button" id="resendOwnerEmailBtn" class="secondary" onclick="resendOwnerConfirmation()">Kirim Ulang Email Verifikasi Owner</button></form><form id="registerForm" style="display:none"><label>Nama Owner</label><input id="regFullName" required maxlength="100" placeholder="Nama lengkap"><label>Email Owner</label><input id="regEmail" type="email" autocomplete="email" required placeholder="nama@email.com"><label>Password (minimal 8 karakter)</label><input id="regPassword" type="password" minlength="8" autocomplete="new-password" required placeholder="Buat password"><label>Nama Toko</label><input id="regStoreName" required maxlength="100" placeholder="Contoh: HARAZA"><label>Cabang Pertama</label><input id="regBranchName" required maxlength="100" value="Pusat Store"><button id="registerBtn" type="submit">Daftarkan Toko</button></form><div id="authMsg"></div></div></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script>
@@ -556,6 +596,18 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
  async function switchOwnerBranch(branchId){if(window.msProfile?.role!=='owner')return;const branch=(window.msBranches||[]).find(b=>b.id===branchId);if(!branch)return alert('Cabang tidak ditemukan pada toko ini.');if(branchId===msActiveBranchId)return;try{await localDbWriteQueue;await activateBranchData(branchId);window.msProfile.branch_id=branchId;localStorage.setItem('ms_active_branch_'+window.msProfile.store_id,branchId);cart=[];await publishOwnerCatalog();page('home');const status=document.getElementById('localDbStatus');if(status)status.textContent='Database lokal aktif · '+branch.name;}catch(e){alert('Gagal berpindah cabang: '+(e.message||e))}}
  function showGate(text){document.body.classList.add('auth-pending');gate.style.display='flex';msg.textContent=text||''}
  window.setAuthMode=(mode)=>{document.getElementById('loginForm').style.display=mode==='login'?'':'none';document.getElementById('registerForm').style.display=mode==='register'?'':'none';document.getElementById('showLoginBtn').classList.toggle('secondary',mode!=='login');document.getElementById('showRegisterBtn').classList.toggle('secondary',mode!=='register');msg.textContent=''};
+ window.resendOwnerConfirmation=async()=>{
+  const email=document.getElementById('loginEmail').value.trim().toLowerCase();
+  const btn=document.getElementById('resendOwnerEmailBtn');
+  if(!email||!email.includes('@')){msg.style.color='var(--red)';msg.textContent='Masukkan email Owner pada kolom login terlebih dahulu.';return}
+  btn.disabled=true;msg.style.color='var(--muted)';msg.textContent='Mengirim ulang email verifikasi...';
+  try{
+   const {error}=await client.auth.resend({type:'signup',email});
+   if(error)throw error;
+   msg.style.color='var(--green)';msg.textContent='Permintaan verifikasi berhasil dikirim. Periksa Inbox, Spam, dan Promotions.';
+  }catch(err){msg.style.color='var(--red)';msg.textContent='Gagal mengirim ulang verifikasi: '+(err.message||String(err))}
+  finally{btn.disabled=false}
+ };
  window.msBranches=[];
  async function loadBranches(profile){if(!profile?.store_id)return [];const {data,error}=await client.from('branches').select('id,name,code,is_active').eq('store_id',profile.store_id).eq('is_active',true).order('name');if(error)throw error;window.msBranches=data||[];return window.msBranches;}
  document.getElementById('registerForm').addEventListener('submit',async e=>{e.preventDefault();const btn=document.getElementById('registerBtn');btn.disabled=true;msg.textContent='Mendaftarkan akun Owner...';const full_name=document.getElementById('regFullName').value.trim(),email=document.getElementById('regEmail').value.trim(),password=document.getElementById('regPassword').value,store_name=document.getElementById('regStoreName').value.trim(),branch_name=document.getElementById('regBranchName').value.trim();try{const {data,error}=await client.auth.signUp({email,password,options:{data:{full_name,store_name,branch_name}}});if(error)throw error;if(data.session){const provision=await client.functions.invoke('register-owner',{body:{full_name,store_name,branch_name}});if(provision.error)throw provision.error;await enter(data.session)}else{msg.textContent='Akun dibuat. Buka email untuk konfirmasi, lalu masuk kembali. Data toko dibuat saat login pertama.';setAuthMode('login');document.getElementById('loginEmail').value=email;}}catch(err){msg.textContent='Pendaftaran gagal: '+(err.message||String(err))}finally{btn.disabled=false}});
@@ -565,7 +617,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   let {data,error}=await client.from('profiles').select('id,store_id,branch_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).maybeSingle();
   if(!error && !data && session.user.user_metadata?.store_name){
    const meta=session.user.user_metadata;
-   const provision=await client.functions.invoke('register-owner',{body:{full_name:meta.full_name,store_name:meta.store_name,branch_name:meta.branch_name||'Cabang Utama'}});
+   const provision=await client.functions.invoke('register-owner',{body:{full_name:meta.full_name,store_name:meta.store_name,branch_name:meta.branch_name||'Pusat Store'}});
    if(!provision.error){const retry=await client.from('profiles').select('id,store_id,branch_id,full_name,role,is_active,employee_code,phone').eq('id',session.user.id).maybeSingle();data=retry.data;error=retry.error}else error=provision.error;
   }
   if(!error && !data){
@@ -600,7 +652,26 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
  });
  window.showBranchCreate=async()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');const name=prompt('Nama cabang baru:');if(name===null)return;if(!name.trim())return alert('Nama cabang wajib diisi.');const {data,error}=await client.rpc('create_store_branch',{p_name:name.trim(),p_code:''});if(error)return alert('Gagal membuat cabang: '+error.message);try{await loadBranches(window.msProfile);const created=(window.msBranches||[]).find(b=>b.id===data?.id)|| (window.msBranches||[]).find(b=>b.name===name.trim());if(!created)throw new Error('Cabang tersimpan, tetapi tidak ditemukan saat memuat ulang daftar cabang.');localStorage.setItem('ms_active_branch_'+window.msProfile.store_id,created.id);const sessionResult=await client.auth.getSession();if(sessionResult.data?.session)await enter(sessionResult.data.session);alert('Cabang berhasil dibuat dan diaktifkan: '+created.name+'. Data cabang baru masih kosong.');}catch(e){alert('Cabang mungkin sudah tersimpan, tetapi gagal memuat ulang pilihan cabang: '+e.message)}};
  window.editOwnerProfile=async()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');const current=window.msProfile.full_name||'';const name=prompt('Nama tampilan Owner:',current);if(name===null)return;if(!name.trim())return alert('Nama Owner tidak boleh kosong.');const {data,error}=await client.functions.invoke('manage-owner',{body:{full_name:name.trim()}});if(error||data?.error)return alert('Gagal mengubah nama Owner: '+(error?.message||data.error));window.msProfile.full_name=data.full_name;const sessionResult=await client.auth.getSession();if(sessionResult.data?.session)await enter(sessionResult.data.session);alert('Nama Owner berhasil diperbarui.');};
- window.showEmployeeCreate=()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');let box=document.createElement('div');box.id='msEmployeeModal';box.style='position:fixed;inset:0;z-index:999;background:#0009;display:flex;align-items:center;justify-content:center;padding:18px';box.innerHTML='<div class="card" style="width:100%;max-width:420px"><h3>Buat Akun Karyawan</h3><label>Nama Karyawan</label><input id="msEmpName" placeholder="Nama lengkap"><label>Nomor HP (+62 atau 08)</label><input id="msEmpPhone" inputmode="tel" placeholder="08xxxxxxxxxx"><label>Cabang Penempatan</label><select id="msEmpBranch">'+(window.msBranches||[]).map(b=>'<option value="'+esc(b.id)+'">'+esc(b.name)+'</option>').join('')+'</select><label>Password awal</label><input id="msEmpPassword" type="password" minlength="8" placeholder="Minimal 8 karakter"><div id="msEmpMsg" class="muted"></div><div class="actions"><button id="msEmpCreate" onclick="createEmployeeAccount()">Buat Akun</button><button class="secondary" onclick="document.getElementById(\'msEmployeeModal\').remove()">Batal</button></div></div>';document.body.appendChild(box)}; window.createEmployeeAccount=async()=>{let name=document.getElementById('msEmpName').value.trim(),phone=document.getElementById('msEmpPhone').value.trim(),password=document.getElementById('msEmpPassword').value,msg=document.getElementById('msEmpMsg'),btn=document.getElementById('msEmpCreate');if(!name||!phone||password.length<8){msg.textContent='Lengkapi nama, nomor HP dan password minimal 8 karakter.';return}btn.disabled=true;msg.textContent='Membuat akun...';let {data,error}=await client.functions.invoke('create-employee',{body:{full_name:name,phone,password,branch_id:document.getElementById('msEmpBranch')?.value||window.msProfile.branch_id}});btn.disabled=false;if(error){let detail=error.message||'Periksa Edge Function dan konfigurasi Supabase.';try{if(error.context&&typeof error.context.clone==='function'){const raw=await error.context.clone().text();if(raw){try{const parsed=JSON.parse(raw);detail=parsed.error||parsed.message||raw}catch{detail=raw}}}}catch(parseError){console.warn('Tidak dapat membaca detail Edge Function:',parseError)}msg.textContent='Gagal: '+detail;return}msg.textContent='Akun berhasil dibuat. Employee User ID: '+data.employee_code;setTimeout(()=>{document.getElementById('msEmployeeModal')?.remove();if(window.msProfile?.role==='owner')page('employees')},700);}; window.msLogout=async()=>{await client.auth.signOut();showGate('Anda sudah keluar.')};
+ window.showEmployeeCreate=()=>{if(window.msProfile?.role!=='owner')return alert('Hanya Owner.');let box=document.createElement('div');box.id='msEmployeeModal';box.style='position:fixed;inset:0;z-index:999;background:#0009;display:flex;align-items:center;justify-content:center;padding:18px';box.innerHTML='<div class="card" style="width:100%;max-width:420px"><h3>Buat Akun Karyawan</h3><label>Nama Karyawan</label><input id="msEmpName" placeholder="Nama lengkap"><label>Nomor HP (+62 atau 08)</label><input id="msEmpPhone" inputmode="tel" placeholder="08xxxxxxxxxx"><label>Cabang Penempatan</label><select id="msEmpBranch">'+(window.msBranches||[]).map(b=>'<option value="'+esc(b.id)+'" '+(b.id===msActiveBranchId?'selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select><label>Password awal</label><input id="msEmpPassword" type="password" minlength="8" placeholder="Minimal 8 karakter"><div id="msEmpMsg" class="muted"></div><div class="actions"><button id="msEmpCreate" onclick="createEmployeeAccount()">Buat Akun</button><button class="secondary" onclick="document.getElementById(\'msEmployeeModal\').remove()">Batal</button></div></div>';document.body.appendChild(box)}; window.createEmployeeAccount=async()=>{
+ let name=document.getElementById('msEmpName').value.trim(),phone=document.getElementById('msEmpPhone').value.trim(),password=document.getElementById('msEmpPassword').value,msg=document.getElementById('msEmpMsg'),btn=document.getElementById('msEmpCreate'),branchId=document.getElementById('msEmpBranch')?.value||msActiveBranchId||window.msProfile?.branch_id;
+ if(!name||!phone||password.length<8){msg.textContent='Lengkapi nama, nomor HP dan password minimal 8 karakter.';return}
+ if(!branchId){msg.textContent='Cabang penempatan belum tersedia. Muat ulang daftar cabang terlebih dahulu.';return}
+ btn.disabled=true;msg.textContent='Membuat akun karyawan...';
+ try{
+  const {data,error}=await client.functions.invoke('create-employee',{body:{full_name:name,phone,password,branch_id:branchId}});
+  if(error){
+   let detail=error.message||'Permintaan ke server gagal.';
+   try{if(error.context&&typeof error.context.clone==='function'){const raw=await error.context.clone().text();if(raw){try{const parsed=JSON.parse(raw);detail=parsed.error||parsed.message||raw}catch{detail=raw}}}}catch(parseError){console.warn('Tidak dapat membaca detail Edge Function:',parseError)}
+   throw new Error(detail);
+  }
+  if(data?.error)throw new Error(data.error);
+  if(!data?.employee_code)throw new Error('Server belum mengembalikan kode karyawan. Periksa log Edge Function.');
+  msg.textContent='Akun berhasil dibuat: '+data.employee_code+' · '+(data.branch_name||'cabang terpilih');
+  await employeesPage();
+  setTimeout(()=>document.getElementById('msEmployeeModal')?.remove(),700);
+ }catch(err){msg.style.color='var(--red)';msg.textContent='Gagal membuat akun: '+(err.message||String(err))}
+ finally{btn.disabled=false}
+}; window.msLogout=async()=>{await client.auth.signOut();showGate('Anda sudah keluar.')};
  client.auth.getSession().then(({data})=>enter(data.session));
  client.auth.onAuthStateChange((_event,session)=>{if(!session)enter(null)});
 })();
