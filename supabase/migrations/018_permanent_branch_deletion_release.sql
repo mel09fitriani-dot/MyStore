@@ -1,0 +1,4 @@
+-- Release marker for permanent branch deletion:
+-- Migration 017 adds the transactional database deletion routine.
+-- The delete-branch Edge Function removes corresponding Supabase Auth users.
+-- The Android client removes all local branch_* records after server success.
