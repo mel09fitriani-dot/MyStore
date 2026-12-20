@@ -1,0 +1,2 @@
+-- Release marker: the final application changes include valid SpreadsheetML
+-- export workbooks and owner-only branch deactivation safeguards.
