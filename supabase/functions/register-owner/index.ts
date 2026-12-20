@@ -25,7 +25,7 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   const fullName = String(body.full_name || user.user_metadata?.full_name || user.email?.split("@")[0] || "Owner").trim();
   const storeName = String(body.store_name || "").trim();
-  const branchName = String(body.branch_name || "Cabang Utama").trim();
+  const branchName = String(body.branch_name || "Pusat Store").trim();
   if (!fullName || !storeName || !branchName) {
     return json({ error: "Nama Owner, nama toko, dan nama cabang wajib diisi." }, 400);
   }
