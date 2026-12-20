@@ -567,7 +567,7 @@ async function exportCSV(type){
   }
   const sheet=XLSX.utils.aoa_to_sheet(rows);
   sheet['!cols']=Array.from({length:Math.max(2,...rows.map(r=>r.length))},(_,col)=>({wch:Math.min(32,Math.max(12,...rows.map(r=>String(r[col]??'').length+2)))}));
-  const headerRow=Math.max(0,rows.findIndex(r=>r.length>1&&/^(Invoice|SKU|Tanggal)/.test(String(r[0]||'')));
+  const headerRow=Math.max(0,rows.findIndex(r=>r.length>1&&/^(Invoice|SKU|Tanggal)/.test(String(r[0]||''))));
   const lastColumn=Math.max(0,...rows.map(r=>r.length))-1;
   sheet['!autofilter']={ref:'A'+(headerRow+1)+':'+XLSX.utils.encode_col(lastColumn)+(rows.length)};
   const workbook=XLSX.utils.book_new();
