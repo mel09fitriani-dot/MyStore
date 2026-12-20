@@ -29,6 +29,7 @@ jobs:
           supabase functions deploy create-employee
           supabase functions deploy manage-employee
           supabase functions deploy delete-employee
+          supabase functions deploy delete-branch
           supabase functions deploy manage-owner
           supabase functions deploy register-owner
   build:
