@@ -64,3 +64,5 @@ $$;
 
 revoke all on function public.delete_store_branch(uuid) from public;
 grant execute on function public.delete_store_branch(uuid) to authenticated;
+
+-- Migration included in Android/backend CI deployment.
