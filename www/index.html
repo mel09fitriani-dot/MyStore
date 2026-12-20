@@ -665,7 +665,7 @@ initLocalDatabase().finally(()=>{if(window.msResolveLocalDb)window.msResolveLoca
   const branch=branches[Number(choice)-1];
   if(!branch)return alert('Nomor cabang tidak valid.');
   if(branch.code==='MAIN'||branch.name.toLowerCase()==='pusat store')return alert('Pusat Store adalah cabang utama dan tidak dapat dihapus.');
-  const {data:employees,error:employeeError}=await client.from('profiles').select('id,full_name').eq('store_id',window.msProfile.store_id).eq('branch_id',branch.id).eq('role','employee').eq('is_active',true);
+  const {data:employees,error:employeeError}=await client.from('profiles').select('id,full_name').eq('store_id',window.msProfile.store_id).eq('branch_id',branch.id).eq('role','employee');
   if(employeeError)return alert('Gagal memeriksa karyawan cabang: '+employeeError.message);
   if((employees||[]).length)return alert('Cabang masih memiliki '+employees.length+' karyawan aktif. Pindahkan karyawan ke cabang lain terlebih dahulu.');
   const fallback=branches.find(b=>b.id!==branch.id);
