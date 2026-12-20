@@ -567,7 +567,9 @@ async function exportCSV(type){
   }
   const sheet=XLSX.utils.aoa_to_sheet(rows);
   sheet['!cols']=Array.from({length:Math.max(2,...rows.map(r=>r.length))},(_,col)=>({wch:Math.min(32,Math.max(12,...rows.map(r=>String(r[col]??'').length+2)))}));
-  sheet['!autofilter']={ref:XLSX.utils.encode_range({s:{r:rows.findIndex(r=>r.length>1&&/^(Invoice|SKU|Tanggal)/.test(String(r[0]||'')),c:0},e:{r:rows.length-1,c:Math.max(0,...rows.map(r=>r.length))-1}})};
+  const headerRow=Math.max(0,rows.findIndex(r=>r.length>1&&/^(Invoice|SKU|Tanggal)/.test(String(r[0]||'')));
+  const lastColumn=Math.max(0,...rows.map(r=>r.length))-1;
+  sheet['!autofilter']={ref:'A'+(headerRow+1)+':'+XLSX.utils.encode_col(lastColumn)+(rows.length)};
   const workbook=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(workbook,sheet,'Laporan');
   const base64=XLSX.write(workbook,{bookType:'xlsx',type:'base64',compression:true});
