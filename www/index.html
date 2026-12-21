@@ -32,7 +32,21 @@
  .total{font-size:23px}
 }
 @media(min-width:601px){.pos-price-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-</style></head><body class="auth-pending"><header class="top">MyStore <small>RETAIL MANAGEMENT</small><div class="userbar" id="userbar"></div></header><main id="app"></main>
+
+/* Restore the original premium MyStore brand header without changing page layouts. */
+.top{background:linear-gradient(118deg,#123d68 0%,#075b79 58%,#087d78 100%);color:#fff;border:0;border-radius:0 0 22px 22px;padding:17px 20px 16px;box-shadow:0 8px 22px #0c49632b;font:inherit;letter-spacing:normal}
+.brand{display:flex;align-items:center;gap:12px;min-height:54px}
+.brand-mark{width:52px;height:52px;flex:0 0 52px;display:grid;place-items:center;border-radius:15px;background:linear-gradient(145deg,#12b9b0,#2767d6);border:1px solid #ffffff55;box-shadow:0 5px 14px #061e3b55;color:#fff}
+.brand-mark svg{width:32px;height:32px}
+.brand-copy{font:750 30px system-ui,-apple-system,sans-serif;letter-spacing:-1px;line-height:1.05;color:#fff}
+.brand-copy small{display:block;margin-top:5px;font:650 11px system-ui,sans-serif;letter-spacing:3px;color:#8de4df}
+.top .userbar{margin-top:13px;color:#e7f2fa;font:600 13px system-ui,sans-serif;display:flex;align-items:center;flex-wrap:wrap;gap:8px;line-height:1.55}
+.top .userbar .muted{color:#c0d7e5}
+.top .userbar select{background:#fff;color:#1d2a3b;border:1px solid #d6e5ee;border-radius:13px;padding:7px 11px}
+.top .userbar button.secondary{background:#ffffff20;color:#fff;border:1px solid #ffffff38;border-radius:12px;box-shadow:none}
+.top .userbar button.secondary:active{background:#ffffff35}
+@media(max-width:420px){.top{padding:14px 16px 13px}.brand-mark{width:46px;height:46px;flex-basis:46px}.brand-copy{font-size:27px}.brand-copy small{font-size:9px;letter-spacing:2.6px}.top .userbar{gap:6px;font-size:12px}}
+</style></head><body class="auth-pending"><header class="top"><div class="brand"><span class="brand-mark"><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M14 17h20l2 23H12l2-23Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/><path d="M18 18v-4a6 6 0 0 1 12 0v4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="m20 27 4 4 5-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="brand-copy">MyStore <small>RETAIL MANAGEMENT</small></span></div><div class="userbar" id="userbar"></div></header><main id="app"></main>
 <nav class="tabs" id="tabs"><button data-page="home" onclick="page('home')">⌂ Beranda</button><button data-page="products" onclick="page('products')">Produk</button><button data-page="pos" onclick="page('pos')">Kasir</button><button data-page="stock" onclick="page('stock')">Stok</button><button data-page="customers" onclick="page('customers')">Pelanggan</button><button data-page="employees" onclick="page('employees')">Karyawan</button><button data-page="finance" onclick="page('finance')">Keuangan</button><button data-page="reports" onclick="page('reports')">Laporan</button></nav>
 <script>
 const $=s=>document.querySelector(s), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
