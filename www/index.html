@@ -367,7 +367,7 @@ function posPage(){
    <div><label>Nominal Diskon (Rp)</label><input id="itemDiscount-${id}" type="number" inputmode="numeric" min="0" max="${lineSubtotal}" value="${lineDiscount}" oninput="updateCartDiscountInput('${id}','amount',this.value)" style="margin-bottom:4px"></div>
   </div>
   <div class="actions" style="margin-top:5px"><button type="button" class="small ${confirmed?'secondary':''}" id="itemDiscountOk-${id}" onclick="confirmCartDiscount('${id}')">${confirmed?'Ubah Harga':'OK · Hitung Harga Final'}</button></div>
-  ${confirmed?'<div class="actions" style="margin-top:5px"><button type="button" class="small danger" onclick="cancelCartDiscount(\''+id+'\')">Batalkan Harga Final</button></div>':''}
+  ${confirmed?'<div class="actions" style="margin-top:5px"><button type="button" class="small danger" onclick="cancelCartDiscount(\''+id+'\')">Batalkan</button></div>':''}
   <div id="itemDiscountResult-${id}">${confirmed?'<div style="padding:9px;background:#edf7f1;border-radius:8px;margin-top:8px"><div class="muted">Harga jual final per unit · '+Number((lineSubtotal?lineDiscount/lineSubtotal*100:0).toFixed(2))+'% diskon</div><b style="font-size:17px;color:#23845b">'+money(lineSubtotal-lineDiscount)+'</b></div>':'<div class="muted">Masukkan harga jual final atau diskon, lalu tekan OK.</div>'}</div>
   </div><div class="actions"><button class="small secondary" onclick="qtyCart('${id}',-1)">−</button><b>${qty}</b><button class="small secondary" onclick="qtyCart('${id}',1)">+</button></div></div>`;
  }).join('')||'<div class="empty">Keranjang masih kosong</div>';
@@ -457,7 +457,10 @@ async function checkout(){
   const lineMax=Number(item.price||0)*Number(item.qty||0);
   if(Number(item.discount||0)<0||Number(item.discount||0)>lineMax)return alert('Diskon '+item.name+' tidak valid');
  }
- const total=subtotal-discount,cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+(window.crypto?.randomUUID?window.crypto.randomUUID().replace(/-/g,'').toUpperCase():Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,12).toUpperCase()),displayInvoice=nextDisplayInvoice(msActiveBranchId);
+ const total=subtotal-discount;
+ const confirmPayment=window.confirm('Konfirmasi Pembayaran\\n\\nJumlah item: '+cart.reduce((n,x)=>n+Number(x.qty||0),0)+'\\nTotal pembayaran: '+money(total)+'\\n\\nPilih OK untuk memproses transaksi, atau Cancel untuk kembali ke kasir dan merevisi pembelian.');
+ if(!confirmPayment)return;
+ const cost=sum(cart,x=>x.cost*x.qty),invoice='MS-'+(window.crypto?.randomUUID?window.crypto.randomUUID().replace(/-/g,'').toUpperCase():Date.now().toString(36).toUpperCase()+Math.random().toString(36).slice(2,12).toUpperCase()),displayInvoice=nextDisplayInvoice(msActiveBranchId);
  const discountPercent=subtotal?discount/subtotal*100:0;
  const sale={invoice,displayInvoice,store_id:window.msProfile?.store_id,branch_id:msActiveBranchId,date:new Date().toLocaleString('id-ID'),dateKey:today(),items:cart.map(x=>{const lineSubtotal=Number(x.price||0)*Number(x.qty||0),itemDiscount=Math.min(lineSubtotal,Math.max(0,Number(x.discount||0)));return {id:x.id,name:x.name,sku:x.sku||'',qty:x.qty,price:x.price,cost:x.cost,discount:itemDiscount,discountPercent:lineSubtotal?itemDiscount/lineSubtotal*100:0,subtotal:lineSubtotal,lineTotal:lineSubtotal-itemDiscount}}),subtotal,discount,discountPercent,total,finalPrice:total,cost,payment:$('#payment').value,customer:$('#buyer').value,profit:total-discount*0+0-cost,cashierId:window.msUser.id,cashierName:window.msProfile.full_name,cloudStatus:'pending'};
  sale.profit=total-cost;
